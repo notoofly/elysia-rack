@@ -61,7 +61,7 @@ bun pm ls | grep elysia-rack
 npm ls elysia-rack
 ```
 
-The output should include `elysia-rack` and its version. The documentation describes version `0.7.0`.
+The output should include `elysia-rack` and its version. The documentation describes version `0.7.2`.
 
 A quick import check also confirms that the package resolves:
 
@@ -87,7 +87,7 @@ bun update elysia-rack
 npm update elysia-rack
 ```
 
-Review the release notes before upgrading across minor versions. The package is at version `0.7.0`, so configuration keys may still change between releases.
+Review the release notes before upgrading across minor versions. The package is at version `0.7.2`, so configuration keys may still change between releases.
 
 ## Uninstall
 

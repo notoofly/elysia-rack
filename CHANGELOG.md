@@ -1,3 +1,8 @@
+## [0.7.2] — 2026-12-25
+
+### CI
+- Publish workflow now uses Node 24 so npm CLI >= 11.5.1 can authenticate to npm via OIDC trusted publishing.
+
 ## [0.7.1] — 2026-11-21
 
 ### Spreadsheet data source adapters
