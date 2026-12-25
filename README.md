@@ -159,6 +159,8 @@ Replays with the same key return the stored `201` with an `Idempotent-Replayed: 
 
 ## Authorization
 
+For Better Auth Admin roles, see [Map permissions to rack operations](docs/guides/better-auth.md).
+
 Set `authorization.default` once, then override individual operations. An omitted operation inherits the default. Without a default, omitted operations allow access.
 
 - `true` / `undefined` — allow

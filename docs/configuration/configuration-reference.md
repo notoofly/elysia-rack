@@ -188,6 +188,8 @@ Validation checks the shape of the data. It does not enforce ownership or busine
 
 ## `authorization`
 
+For Better Auth Admin roles, see [Map permissions to rack operations](../guides/better-auth.md).
+
 Each operation uses its explicit rule, then falls back to `default`. If both are omitted, access is allowed.
 
 ```ts
