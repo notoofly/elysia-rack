@@ -209,12 +209,114 @@
   <div class="grid">
     <div class="panel-head">
       <h2>The panel comes with it.</h2>
-      <p class="panel-sub reveal">Every rack serves its own admin UI at the resource path — table, forms, filters, soft-delete restore, bulk actions. It reads and writes through the same routes.</p>
+      <p class="panel-sub reveal">Every rack serves its own admin UI at the resource path — table, forms, filters, soft-delete restore, bulk actions. This live replica reads and writes to your browser's localStorage, so try editing the data.</p>
     </div>
-    <figure class="panel-img reveal">
-      <img class="panel-shot" src="assets/panel.png" alt="The Products panel built by elysia-rack: sidebar, toolbar, table and pagination" width="1440" height="815" loading="lazy">
-      <img class="panel-shot panel-shot-mobile" src="assets/panel-mobile.png" alt="The same panel on a phone screen" width="390" height="844" loading="lazy">
-      <figcaption class="panel-cap">Real screenshots from the playground app — table, toolbar, filters and the detail row actions.</figcaption>
+    <figure class="panel-demo reveal">
+      <div class="rack-demo" id="rack-demo" role="region" aria-label="Interactive elysia-rack admin panel demo">
+        <svg class="pf-sprite" aria-hidden="true" focusable="false">
+          <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+          <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></symbol>
+          <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 3h7l11 11-7 7L3 10Z"/><circle cx="7.5" cy="7.5" r="1.2"/></symbol>
+          <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-2.5-1.6L14 21l-2-1.6L10 21l-2.5-1.6L5 21Z"/><path d="M9 8h6M9 12h6"/></symbol>
+          <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+          <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+          <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+          <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+          <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+          <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></symbol>
+          <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+          <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+          <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+          <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M20 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M16 13h2"/></symbol>
+          <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        </svg>
+
+        <div class="rd-bar">
+          <div class="rd-bar-lead">
+            <span class="rd-live" aria-hidden="true"></span>
+            <span class="rd-bar-title">Live panel demo</span>
+            <span class="rd-bar-note">persistent in localStorage</span>
+          </div>
+          <div class="rd-controls">
+            <div class="rd-seg" role="group" aria-label="Viewport mode">
+              <button type="button" class="rd-seg-btn" data-mode="desktop" aria-pressed="true" aria-label="Desktop mode" title="Desktop mode">
+                <svg class="pf-ico" aria-hidden="true"><use href="#i-monitor"/></svg><span>Desktop</span>
+              </button>
+              <button type="button" class="rd-seg-btn" data-mode="mobile" aria-pressed="false" aria-label="Mobile mode" title="Mobile mode">
+                <svg class="pf-ico" aria-hidden="true"><use href="#i-phone"/></svg><span>Mobile</span>
+              </button>
+            </div>
+            <button type="button" class="rd-btn" id="rd-reset" aria-label="Reset demo data" title="Reset demo data">
+              <svg class="pf-ico" aria-hidden="true"><use href="#i-reset"/></svg><span class="rd-btn-label">Reset</span>
+            </button>
+            <button type="button" class="rd-btn rd-icon-btn" id="rd-min" aria-label="Minimize demo" aria-expanded="true" aria-controls="rd-stage" title="Minimize">
+              <svg class="pf-ico" aria-hidden="true"><use href="#i-minus"/></svg><span class="rd-btn-label">Minimize</span>
+            </button>
+            <button type="button" class="rd-btn rd-icon-btn" id="rd-max" aria-label="Maximize demo" aria-pressed="false" title="Maximize">
+              <svg class="pf-ico" aria-hidden="true"><use href="#i-maximize"/></svg><span class="rd-btn-label">Maximize</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="rd-stage" id="rd-stage">
+          <div class="rd-fit" id="rd-fit" data-mode="desktop">
+            <div class="rd-device" id="rd-device" data-mode="desktop">
+              <div class="pf-shell" id="pf-shell">
+                <button type="button" class="pf-nav-backdrop" id="pf-nav-backdrop" aria-label="Close navigation" tabindex="-1"></button>
+                <aside class="pf-side" id="pf-side" aria-label="Panel navigation">
+                  <div class="pf-brand">
+                    <span class="pf-brand-mark" aria-hidden="true">M</span>
+                    <span>My Shop</span>
+                  </div>
+                  <nav class="pf-nav" aria-label="Resources">
+                    <button type="button" class="pf-item" data-nav="dashboard" aria-current="page">
+                      <svg class="pf-ico" aria-hidden="true"><use href="#i-dash"/></svg><span>Dashboard</span>
+                    </button>
+                    <p class="pf-group">Catalog</p>
+                    <button type="button" class="pf-item" data-nav="products">
+                      <svg class="pf-ico" aria-hidden="true"><use href="#i-box"/></svg><span>Products</span><span class="pf-nav-count" data-count="products"></span>
+                    </button>
+                    <button type="button" class="pf-item" data-nav="categories">
+                      <svg class="pf-ico" aria-hidden="true"><use href="#i-tag"/></svg><span>Categories</span><span class="pf-nav-count" data-count="categories"></span>
+                    </button>
+                    <p class="pf-group">Sales</p>
+                    <button type="button" class="pf-item" data-nav="transactions">
+                      <svg class="pf-ico" aria-hidden="true"><use href="#i-receipt"/></svg><span>Transactions</span><span class="pf-nav-count" data-count="transactions"></span>
+                    </button>
+                    <p class="pf-group">Access</p>
+                    <button type="button" class="pf-item" data-nav="users">
+                      <svg class="pf-ico" aria-hidden="true"><use href="#i-users"/></svg><span>Users</span><span class="pf-nav-count" data-count="users"></span>
+                    </button>
+                  </nav>
+                  <div class="pf-side-foot">
+                    <span>elysia-rack panel</span>
+                    <span class="pf-saved" id="pf-saved"><span class="pf-saved-dot" aria-hidden="true"></span><span id="pf-saved-text">Saved locally</span></span>
+                  </div>
+                </aside>
+                <div class="pf-body">
+                  <div class="pf-mobilebar">
+                    <button type="button" class="pf-menu-btn" id="pf-menu" aria-label="Open navigation" aria-expanded="false" aria-controls="pf-side">
+                      <svg class="pf-ico" aria-hidden="true"><use href="#i-menu"/></svg>
+                    </button>
+                    <span class="pf-mobilebrand"><span class="pf-brand-mark" aria-hidden="true">M</span> My Shop</span>
+                  </div>
+                  <div class="pf-main">
+                    <div id="pf-view"></div>
+                    <footer class="pf-foot">
+                      <span>elysia-rack</span>
+                      <span>Demo data stays in this browser.</span>
+                    </footer>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <dialog class="pf-dialog" id="pf-dialog" closedby="any" aria-labelledby="pf-dialog-title"></dialog>
+        <div class="pf-toast" id="pf-toast" role="status" aria-live="polite"></div>
+      </div>
+      <figcaption class="panel-cap">A working replica of the generated panel: switch between desktop and mobile, minimize or maximize the frame, and create, edit, duplicate, soft-delete or restore records. Changes survive a page reload via localStorage.</figcaption>
     </figure>
   </div>
 </section>
