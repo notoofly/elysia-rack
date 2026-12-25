@@ -170,6 +170,15 @@ describe("rack registry", () => {
       expect(stored.map((n) => n.metadata.id)).toEqual(["open", "permission"]);
     });
 
+    it("filters the tree using the default policy and explicit list overrides", async () => {
+      clearRacks();
+      mount("/private", { model, authorization: { default: false } });
+      mount("/public", { model, authorization: { default: false, list: true } });
+
+      const tree = await getAuthorizedRackTree(authCtx());
+      expect(tree.map((node) => node.path)).toEqual(["/public"]);
+    });
+
     it("passes the bound model to list rules", async () => {
       clearRacks();
       const seen: Rack.CrudAuthorizationContext[] = [];
@@ -192,13 +201,16 @@ describe("rack registry", () => {
 
     it("passes the filtered tree to dashboard props", async () => {
       clearRacks();
-      mount("/visible", { model, metadata: { id: "visible" } });
-      mount("/locked", {
-        model,
-        metadata: { id: "locked" },
-        authorization: { list: false },
-      });
-      const res = await dashboard().handle(new Request("http://localhost/"));
+      const app = new Elysia()
+        .use(dashboard())
+        .use(rack("/visible", { model, metadata: { id: "visible" } }))
+        .use(rack("/locked", {
+          model,
+          metadata: { id: "locked" },
+          authorization: { list: false },
+        }));
+      mount("/visible", { model, metadata: { id: "another-app" } });
+      const res = await app.handle(new Request("http://localhost/"));
       const body = (await res.json()) as {
         props: { racks: Array<{ metadata: { id: string } }> };
       };
@@ -221,6 +233,7 @@ describe("rack registry", () => {
             authorization: { list: "rack.view" },
           }),
         );
+      mount("/other", { model });
       const res = await app.handle(new Request("http://localhost/visible"));
       expect(res.status).toBe(200);
       const body = (await res.json()) as {

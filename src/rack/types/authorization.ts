@@ -34,6 +34,8 @@ export interface CrudAuthorizationContext<TModel = CrudModel> {
 }
 
 export interface CrudAuthorizationOptions<TModel = CrudModel> {
+  /** Fallback for operations without an explicit rule. */
+  default?: CrudAuthorizationRule<TModel>;
   list?: CrudAuthorizationRule<TModel>;
   detail?: CrudAuthorizationRule<TModel>;
   create?: CrudAuthorizationRule<TModel>;

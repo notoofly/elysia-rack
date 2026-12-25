@@ -26,6 +26,33 @@ export interface RackTreeNode extends RackRegistration {
   children: RackTreeNode[];
 }
 
+// Elysia copies top-level decorations from mounted plugins into the host context.
+// Keep each rack independent so reusing a plugin cannot merge one host's registrations into another.
+const decorationPrefix = "__elysiaRackRegistration";
+let nextRegistration = 0;
+
+export class MountedRegistration {
+  readonly key = `${decorationPrefix}${nextRegistration++}`;
+
+  constructor(
+    readonly registration: RackRegistration,
+    readonly canList: RackListCheck,
+  ) {}
+}
+
+/** Filter registrations supplied by the rack plugins mounted on this request's app. */
+export async function getMountedRackTree(ctx: RackTreeAuthContext): Promise<RackTreeNode[]> {
+  const allowed: RackRegistration[] = [];
+  for (const key of Object.keys(ctx)) {
+    if (!key.startsWith(decorationPrefix)) continue;
+    const mounted: unknown = Reflect.get(ctx, key);
+    if (mounted instanceof MountedRegistration && await mounted.canList(ctx)) {
+      allowed.push(mounted.registration);
+    }
+  }
+  return buildRackTree(allowed);
+}
+
 const registrations = new Map<string, RackRegistration>();
 const listChecks = new Map<string, RackListCheck>();
 

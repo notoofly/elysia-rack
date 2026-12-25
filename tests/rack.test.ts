@@ -223,6 +223,48 @@ describe("rack panel page", () => {
 });
 
 describe("rack authorization", () => {
+  it("uses the default rule on data and panel routes, with explicit operation overrides", async () => {
+    const app = mount("/limited", {
+      model: drizzle(),
+      authorization: { default: false, detail: true },
+    });
+
+    for (const [method, path] of [
+      ["GET", "/limited"],
+      ["QUERY", "/limited/data"],
+      ["DELETE", "/limited/1"],
+    ] as const) {
+      expect((await call(app, method, path)).status).toBe(403);
+    }
+    expect((await call(app, "QUERY", "/limited/data/1")).status).toBe(200);
+  });
+
+  it("keeps an explicit false override when the default allows access", async () => {
+    const app = mount("/limited", {
+      model: drizzle(),
+      authorization: { default: true, delete: false },
+    });
+
+    expect((await call(app, "DELETE", "/limited/1")).status).toBe(403);
+  });
+
+  it("passes trusted store permissions to callbacks and prioritizes request permissions", async () => {
+    const options = {
+      model: drizzle(),
+      authorization: {
+        list: ({ permissions }) => permissions?.includes("products.view") === true,
+      },
+    } satisfies Rack.RackOptions;
+
+    const allowed = mount("/items", options, (app) => app.state("permissions", ["products.view"]));
+    const denied = mount("/items", options, (app) =>
+      app.state("permissions", ["products.view"]).decorate("permissions", []),
+    );
+
+    expect((await call(allowed, "QUERY", "/items/data")).status).toBe(200);
+    expect((await call(denied, "QUERY", "/items/data")).status).toBe(403);
+  });
+
   it("allows undefined and true rules", async () => {
     const app = mount("/open", {
       model: drizzle(),

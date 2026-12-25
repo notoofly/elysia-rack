@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { getRackTree, type RackTreeNode } from "../../rack/registry.ts";
+import type { RackTreeNode } from "../../rack/registry.ts";
 import { Sidebar, type SidebarGroup, type SidebarItem } from "./components/Sidebar.tsx";
 import { RackIcon } from "./components/Icon.tsx";
 import { Masthead } from "./components/Masthead.tsx";
@@ -100,7 +100,7 @@ function ResourceRow({ node, depth = 0 }: { node: RackTreeNode; depth?: number }
 }
 
 export default async function Dashboard(props: DashboardProps) {
-  const tree = (props.racks ?? getRackTree()).filter((r) => !r.metadata.hidden);
+  const tree = (props.racks ?? []).filter((r) => !r.metadata.hidden);
   const groups = buildGroupsFromTree(tree, props.resource);
   const totalResources = countNodes(tree);
   const totalGroups = groups.length;

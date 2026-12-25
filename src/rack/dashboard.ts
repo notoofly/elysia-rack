@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
 import { PANEL_PAGE_KEY } from "./page.ts";
-import { getAuthorizedRackTree } from "./registry.ts";
+import { getMountedRackTree } from "./registry.ts";
 
 export interface DashboardOptions {
   /** Mount path for the dashboard page (default "/") */
@@ -17,8 +17,7 @@ export interface DashboardOptions {
  * Dashboard plugin — mounts `GET {path}` that renders
  * `page("/dashboard")` via `reactPlugin`.
  *
- * Tree metadata is stored in memory by `rack()` (registry)
- * and loaded when Dashboard renders via `getRackTree()`.
+ * Navigation includes mounted rack plugins whose list policy allows the request.
  *
  * Recommended setup:
  * ```ts
@@ -39,7 +38,7 @@ export function dashboard(options?: DashboardOptions) {
       [Symbol.for(PANEL_PAGE_KEY)]: true as const,
       path: pagePath,
       props: {
-        racks: await getAuthorizedRackTree(context),
+        racks: await getMountedRackTree(context),
         ...(title !== undefined ? { name: title } : {}),
         ...(options?.donate !== undefined ? { donate: options.donate } : {}),
         resource:

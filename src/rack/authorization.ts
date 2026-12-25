@@ -45,14 +45,14 @@ export async function authorize<TModel extends Rack.CrudModel>(
   if (rule === undefined || rule === true) return null;
   if (rule === false) return forbidden();
 
-  if (typeof rule === "string") {
-    const granted: readonly string[] | null = Array.isArray(ctx.permissions)
-      ? ctx.permissions
-      : isStringArray(ctx.store?.["permissions"])
-        ? ctx.store["permissions"]
-        : null;
+  const granted: readonly string[] | undefined = Array.isArray(ctx.permissions)
+    ? ctx.permissions
+    : isStringArray(ctx.store?.["permissions"])
+      ? ctx.store["permissions"]
+      : undefined;
 
-    return granted !== null && granted.includes(rule)
+  if (typeof rule === "string") {
+    return granted?.includes(rule)
       ? null
       : forbidden({ requiredPermission: rule });
   }
@@ -62,7 +62,7 @@ export async function authorize<TModel extends Rack.CrudModel>(
     request: ctx.request,
     id: ctx.id,
     resource: ctx.resource,
-    permissions: ctx.permissions,
+    permissions: granted,
   });
   return allowed ? null : forbidden();
 }

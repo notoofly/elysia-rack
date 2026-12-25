@@ -20,7 +20,8 @@ import { detailFor } from "./openapi.ts";
 import { panelPage, type PanelPageProps } from "./page.ts";
 import { parseListQuery } from "./query.ts";
 import {
-  getAuthorizedRackTree,
+  getMountedRackTree,
+  MountedRegistration,
   registerRack,
   type RackTreeAuthContext,
 } from "./registry.ts";
@@ -33,6 +34,7 @@ export {
   clearRacks,
   flatRackTree,
   getAuthorizedRackTree,
+  getMountedRackTree,
   getRack,
   getRackTree,
   listRacks,
@@ -93,8 +95,10 @@ export function rack<TModel extends Rack.CrudModel>(
   const itemPath = `/:${primaryKey}`;
   const resource = options.metadata?.id ?? path;
   const adapter = resolveAdapter(options.model);
+  const ruleFor = (operation: Rack.CrudOperation) =>
+    options.authorization?.[operation] ?? options.authorization?.default;
   const canList = async (ctx: RackTreeAuthContext) => {
-    const rule = options.authorization?.list;
+    const rule = ruleFor("list");
     return (
       rule === undefined ||
       (await authorize("list", rule, {
@@ -105,14 +109,8 @@ export function rack<TModel extends Rack.CrudModel>(
       })) === null
     );
   };
-  registerRack(
-    {
-      path,
-      metadata: { ...options.metadata, id: resource },
-      operations,
-    },
-    canList,
-  );
+  const registration = { path, metadata: { ...options.metadata, id: resource }, operations };
+  registerRack(registration, canList);
   const dataAdapter = getAdapter(options.model);
   const adapterOpts: AdapterOptions = {
     primaryKey,
@@ -122,6 +120,9 @@ export function rack<TModel extends Rack.CrudModel>(
   };
 
   const app = new Elysia({ name: `rack:${path}`, prefix: path });
+
+  const mounted = new MountedRegistration(registration, canList);
+  app.decorate(mounted.key, mounted);
 
   const notFound = (operation: Rack.CrudOperation, id: string) =>
     status(404, { error: "Not Found", operation, id });
@@ -167,12 +168,12 @@ export function rack<TModel extends Rack.CrudModel>(
       async (context) => {
         const denied = await authorize(
           "list",
-          options.authorization?.list,
+          ruleFor("list"),
           authContext(context, "list"),
         );
         if (denied) return denied;
         return panelPage(options.page?.path ?? "/panel", {
-          racks: await getAuthorizedRackTree(context),
+          racks: await getMountedRackTree(context),
           resource,
           metadata: options.metadata,
           actions: options.actions,
@@ -205,7 +206,7 @@ export function rack<TModel extends Rack.CrudModel>(
       async (context) => {
         const denied = await authorize(
           "list",
-          options.authorization?.list,
+          ruleFor("list"),
           authContext(context, "list"),
         );
         if (denied) return denied;
@@ -271,7 +272,7 @@ export function rack<TModel extends Rack.CrudModel>(
       async (context) => {
         const denied = await authorize(
           "create",
-          options.authorization?.create,
+          ruleFor("create"),
           authContext(context, "create"),
         );
         if (denied) return denied;
@@ -285,8 +286,12 @@ export function rack<TModel extends Rack.CrudModel>(
                 operation: "create" as const,
               });
           } else {
-            const scope = idem?.scope?.(authContext(context, "create")) ?? "";
-            const scoped = `${resource}::${scope !== "" ? `${scope}::` : ""}${clientKey}`;
+            const scope = idem?.scope?.(authContext(context, "create"));
+            if (idem?.scope && (typeof scope !== "string" || scope.length === 0)) {
+              return status(403, { error: "Forbidden", operation: "create" as const });
+            }
+            // Encoding the tuple also excludes the legacy "::" delimiter from every new key.
+            const scoped = "rack-v2/" + encodeURIComponent(JSON.stringify([resource, scope ?? null, clientKey]));
 
             const stored = await idemStore.get(scoped);
             if (stored !== undefined) return replay(context, stored);
@@ -340,7 +345,7 @@ export function rack<TModel extends Rack.CrudModel>(
       async (context) => {
         const denied = await authorize(
           "detail",
-          options.authorization?.detail,
+          ruleFor("detail"),
           authContext(context, "detail"),
         );
         if (denied) return denied;
@@ -370,7 +375,7 @@ export function rack<TModel extends Rack.CrudModel>(
       async (context) => {
         const denied = await authorize(
           "replace",
-          options.authorization?.replace,
+          ruleFor("replace"),
           authContext(context, "replace"),
         );
         if (denied) return denied;
@@ -405,7 +410,7 @@ export function rack<TModel extends Rack.CrudModel>(
       async (context) => {
         const denied = await authorize(
           "update",
-          options.authorization?.update,
+          ruleFor("update"),
           authContext(context, "update"),
         );
         if (denied) return denied;
@@ -440,7 +445,7 @@ export function rack<TModel extends Rack.CrudModel>(
       async (context) => {
         const denied = await authorize(
           "delete",
-          options.authorization?.delete,
+          ruleFor("delete"),
           authContext(context, "delete"),
         );
         if (denied) return denied;

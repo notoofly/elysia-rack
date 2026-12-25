@@ -26,7 +26,7 @@ Yes. Node.js 20.0.0 and newer is supported. The examples use Bun for convenience
 
 ### Which versions of Elysia and React do I need?
 
-Elysia 1.4.0 or newer. React and React DOM 18 or newer if you use the panel or dashboard.
+Elysia 1.4.31 or newer in the 1.x series. React and React DOM 18 or newer if you use the panel or dashboard.
 
 ### Do I need Drizzle ORM if I use Prisma/Excel/Sheets?
 

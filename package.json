@@ -75,7 +75,7 @@
     "example:exceljs-sales": "bun run examples/exceljs-sales.ts"
   },
   "peerDependencies": {
-    "elysia": "^1.4.0",
+    "elysia": "^1.4.31",
     "react": ">=18",
     "react-dom": ">=18",
     "drizzle-orm": "^0.45.0",
@@ -101,7 +101,7 @@
     "vitepress": "1",
     "@types/react-dom": "^19.2.5",
     "drizzle-orm": "^0.45.2",
-    "elysia": "^1.4.30",
+    "elysia": "^1.4.34",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "typescript": "^5",

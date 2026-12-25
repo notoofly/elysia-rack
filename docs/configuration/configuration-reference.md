@@ -188,10 +188,11 @@ Validation checks the shape of the data. It does not enforce ownership or busine
 
 ## `authorization`
 
-Each operation accepts a rule. Rules are evaluated independently.
+Each operation uses its explicit rule, then falls back to `default`. If both are omitted, access is allowed.
 
 ```ts
 authorization: {
+  default: false,
   list: true,
   detail: "products.view",
   create: "products.create",
@@ -202,7 +203,8 @@ authorization: {
 
 | Rule | Effect |
 |---|---|
-| Omitted or `true` | Allow |
+| Omitted | Inherit the default |
+| `true` | Allow |
 | `false` | Deny with `403` |
 | String | Require the named permission |
 | Function | Call it and allow when the result is truthy |
@@ -410,7 +412,9 @@ const store: Rack.CrudIdempotencyStore = {
 };
 ```
 
-The store receives keys that are already scoped to the resource (and to the caller when `idempotency.scope` is set). It must honor the TTL when one is provided.
+The store receives keys that are already scoped to the resource (and to the caller when `idempotency.scope` is set). It must honor the TTL when one is provided. Treat each key as opaque. A configured scope callback must return a nonempty string for keyed requests or the rack returns HTTP 403.
+
+**Upgrading a durable store.** The versioned `rack-v2/` namespace uses an encoded tuple of resource, caller scope, and client key. Existing entries in the older delimiter-based format expire under their original TTL. A retry across the upgrade can execute a create again. For a cutover that preserves replay guarantees, pause creates across all instances for the longest outstanding TTL before switching versions, or migrate live records using independently recorded resource, scope, and client key values. Preserve their remaining TTL and switch all writers together. The old key alone cannot reliably recover its components.
 
 ## `openapi`
 
@@ -510,14 +514,15 @@ The first argument is a key in the page registry. The second argument is passed 
 
 ## Registry helpers
 
-These helpers expose the in-memory resource registry. They are useful for custom navigation and custom pages.
+Use `getMountedRackTree(ctx)` with the complete Elysia request context for custom navigation. The built-in dashboard and panel use this same app-scoped helper.
 
 | Helper | Returns |
 |---|---|
 | `listRacks()` | All registrations in registration order |
 | `getRack(id)` | One registration by `metadata.id`, or `undefined` |
 | `getRackTree()` | Nested tree sorted by `order` then label |
-| `getAuthorizedRackTree(ctx)` | Tree filtered by each rack's `authorization.list` rule against `ctx` |
+| `getMountedRackTree(ctx)` | Tree of rack plugins mounted on the serving app that allow this request to list |
+| `getAuthorizedRackTree(ctx)` | Trusted process-wide lookup filtered by list policy across all registered apps |
 | `flatRackTree()` | Depth-first list of registrations |
 | `buildRackTree(racks)` | Tree built from an explicit registration list |
 | `clearRacks()` | Clears the registry, mainly for tests |

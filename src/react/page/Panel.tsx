@@ -1,7 +1,7 @@
 import type { RowData } from "../../rack/json.ts";
 import type { FieldDescriptor } from "../../rack/adapters/index.ts";
 import type { Rack } from "../../rack/types/index.ts";
-import { getRackTree, type RackRegistration, type RackTreeNode } from "../../rack/registry.ts";
+import type { RackRegistration, RackTreeNode } from "../../rack/registry.ts";
 import { Breadcrumb } from "./components/Breadcrumb.tsx";
 import { DataTable } from "./components/DataTable.tsx";
 import { RackIcon } from "./components/Icon.tsx";
@@ -250,7 +250,7 @@ export default async function Panel(props: PanelProps) {
   const includeDeleted = params.includeDeleted === "true";
 
   // Load entire tree for sidebar, highlight active panel
-  const tree = (props.racks ?? getRackTree()).filter((r) => !r.metadata.hidden);
+  const tree = (props.racks ?? []).filter((r) => !r.metadata.hidden);
   const groups = buildGroupsFromTree(tree, props.resource);
   const donate = resolveDonateProp(props.donate);
   const trail = [

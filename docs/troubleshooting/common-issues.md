@@ -251,7 +251,7 @@ The panel hides the search box when `searchable` is empty, so users are not offe
 **Solution:**
 
 1. Confirm Bun 1.0.0 or newer, or Node.js 20.0.0 or newer.
-2. Confirm Elysia 1.4.0 or newer.
+2. Confirm Elysia 1.4.31 or newer in the 1.x series.
 3. Confirm React and React DOM 18 or newer if you use the panel.
 4. Confirm Drizzle ORM 0.45.0 or newer if you use the Drizzle adapter.
 5. Reinstall dependencies with your package manager.

@@ -8,7 +8,7 @@ Before installing elysia-rack, confirm that your environment meets the requireme
 |---|---|---|
 | Bun | 1.0.0 | Recommended for the examples in this documentation |
 | Node.js | 20.0.0 | Supported by the published package |
-| Elysia | 1.4.0 | Required peer dependency |
+| Elysia | 1.4.31 | Required peer dependency |
 
 elysia-rack declares no operating system restriction. It can run anywhere Bun or Node.js runs, including Linux, macOS, and Windows. The procedures in this documentation were executed on Linux. Other operating systems were not tested during the preparation of this documentation.
 
@@ -18,7 +18,7 @@ elysia-rack requires these packages in your application:
 
 | Package | Version | Required |
 |---|---|---|
-| `elysia` | 1.4.0 or newer | Yes |
+| `elysia` | ^1.4.31 | Yes |
 | `react` | 18 or newer | Yes if you use the panel, dashboard, or any React page |
 | `react-dom` | 18 or newer | Yes if you use the panel, dashboard, or any React page |
 | `drizzle-orm` | 0.45.0 or newer | Yes only when you use the Drizzle adapter |

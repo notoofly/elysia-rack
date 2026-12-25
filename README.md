@@ -27,7 +27,7 @@ npm i elysia-rack elysia react react-dom
 
 `elysia`, `react`, and `react-dom` are peer dependencies. `drizzle-orm`, `exceljs`, and `googleapis` are optional peers (install only the provider you use).
 
-Supported runtimes: Bun >= 1.0.0, or Node.js >= 20.0.0. Elysia >= 1.4.0 and React >= 18 are required.
+Supported runtimes: Bun >= 1.0.0, or Node.js >= 20.0.0. Elysia ^1.4.31 and React >= 18 are required.
 
 ## Quick start
 
@@ -159,7 +159,7 @@ Replays with the same key return the stored `201` with an `Idempotent-Replayed: 
 
 ## Authorization
 
-`authorization` is per operation. Rules:
+Set `authorization.default` once, then override individual operations. An omitted operation inherits the default. Without a default, omitted operations allow access.
 
 - `true` / `undefined` — allow
 - `false` — 403
@@ -168,10 +168,10 @@ Replays with the same key return the stored `201` with an `Idempotent-Replayed: 
 
 ```ts
 authorization: {
-  list: true,
-  delete: async ({ request }) =>
-    request.headers.get("x-api-key") === "secret",
-  // or: delete: "products.delete",
+  default: false,
+  list: "products.read",
+  detail: "products.read",
+  update: "products.edit",
 }
 ```
 
@@ -210,7 +210,7 @@ const app = new Elysia()
 
 Dashboard options: `path` (default `"/"`), `title` (default `"Panel"`), `pagePath` (default `"/dashboard"`), `donate` (default `true` — shows the Ko-fi link in the footer; set `false` to hide).
 
-Tree helpers exported from `elysia-rack`: `listRacks()`, `getRack(id)`, `getRackTree()`, `getAuthorizedRackTree(ctx)`, `flatRackTree()`, `buildRackTree(racks)`, `clearRacks()`.
+Use `getMountedRackTree(ctx)` inside an Elysia route to build custom navigation from resources mounted on that app and allowed for the request. For trusted process-wide registry inspection and tree construction, the library exports `listRacks()`, `getRack(id)`, `getRackTree()`, `getAuthorizedRackTree(ctx)`, `flatRackTree()`, `buildRackTree(racks)`, `clearRacks()`.
 
 ## Pages and theming (`elysia-rack/react`)
 

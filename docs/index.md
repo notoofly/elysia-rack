@@ -30,7 +30,7 @@ You do not need to build routes, table pages, or forms by hand. You do need to w
 ## Main requirements
 
 - Bun 1.0.0 or newer, or Node.js 20.0.0 or newer.
-- Elysia 1.4.0 or newer.
+- Elysia 1.4.31 or newer in the 1.x series.
 - React and React DOM 18 or newer if you use the panel.
 - Install only the provider package you use: `drizzle-orm`, `exceljs`, or `googleapis`.
 - A database and a table or model that already exist.

@@ -5,6 +5,7 @@ import { clearRacks, dashboard, rack, type Rack } from "../src/rack/index.ts";
 import { reactPlugin } from "../src/react/index.ts";
 import { createRenderer } from "../src/react/render.tsx";
 import { ReactRack } from "../src/react/types.ts";
+import Dashboard from "../src/react/page/Dashboard.tsx";
 import Panel from "../src/react/page/Panel.tsx";
 import { DataTable } from "../src/react/page/components/DataTable.tsx";
 import { Toolbar } from "../src/react/page/components/Toolbar.tsx";
@@ -57,6 +58,21 @@ describe("createRenderer", () => {
 });
 
 describe("dashboard rendering", () => {
+  it("renders standalone pages with empty navigation when racks are omitted", async () => {
+    clearRacks();
+    const model = { drizzle: { db: {}, table: {} } } as Rack.CrudModel;
+    rack("/restricted", {
+      model,
+      metadata: { label: "RestrictedResource" },
+      authorization: { default: false },
+    });
+
+    for (const component of [Dashboard, Panel]) {
+      const html = renderToStaticMarkup(await component({}));
+      expect(html).not.toContain("RestrictedResource");
+    }
+  });
+
   it("does not render racks denied by authorization.list", async () => {
     clearRacks();
     const model = { drizzle: { db: {}, table: {} } } as Rack.CrudModel;

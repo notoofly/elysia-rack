@@ -175,10 +175,11 @@ describe("POST idempotency key", () => {
     });
     await call(app, "/cs", { name: "A" }, "k-custom");
     await call(app, "/cs", { name: "B" }, "k-custom");
+    const key = "rack-v2/" + encodeURIComponent(JSON.stringify(["/cs", null, "k-custom"]));
     expect(seen).toEqual([
-      { op: "get", key: "/cs::k-custom" },
-      { op: "set", key: "/cs::k-custom", ttl: 60 },
-      { op: "get", key: "/cs::k-custom" },
+      { op: "get", key },
+      { op: "set", key, ttl: 60 },
+      { op: "get", key },
     ]);
   });
 
@@ -191,6 +192,31 @@ describe("POST idempotency key", () => {
     expect(a.status).toBe(201);
     expect(b.status).toBe(201);
     expect(a.json.data).toEqual(b.json.data);
+  });
+
+  it("requires a resolved scope before storing a keyed request", async () => {
+    const app = mount("/scoped", {
+      model: model(),
+      idempotency: { scope: () => undefined },
+    });
+
+    expect((await call(app, "/scoped", { name: "Pending" }, "key")).status).toBe(403);
+    expect(await countProducts(db)).toBe(3);
+  });
+
+  it("preserves punctuation within resource, scope and client key components", async () => {
+    const keys: string[] = [];
+    const app = mount("/items", {
+      model: model(),
+      metadata: { id: "Sales::East" },
+      idempotency: {
+        scope: () => "Workspace::A",
+        store: { get: () => undefined, set: (key) => { keys.push(key); } },
+      },
+    });
+
+    expect((await call(app, "/items", { name: "Order" }, "Batch::1")).status).toBe(201);
+    expect(keys).toEqual(["rack-v2/" + encodeURIComponent(JSON.stringify(["Sales::East", "Workspace::A", "Batch::1"]))]);
   });
 
   it("isolates callers that share a key via the scope callback", async () => {

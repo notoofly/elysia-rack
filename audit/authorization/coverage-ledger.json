@@ -1,0 +1,235 @@
+[
+  {
+    "coverage_id": "bun.lock%23Elysia%20authorization%20advisories::Caller%20authority::Rack%20authorization::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "bun.lock#Elysia authorization advisories",
+      "boundary": "Caller authority",
+      "subsystem": "Rack authorization",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Elysia authorization advisories",
+    "boundary": "Caller authority",
+    "subsystem": "Rack authorization",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "bun.lock"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "new",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "deps",
+    "reviewed_paths": [
+      "bun.lock"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "deps",
+        "reviewed_paths": [
+          "bun.lock"
+        ],
+        "invariant": "Access must follow the current caller policy.",
+        "method": "source",
+        "result": "The baseline resolves Elysia 1.4.30, predating upstream authorization fixes.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "elysia-version"
+    ],
+    "unresolved": [
+      "The relevant plugin and cookie policies are selected by each host."
+    ]
+  },
+  {
+    "coverage_id": "src%2Frack%2Findex.ts%23CRUD%20and%20dashboard%20decision%20points::Caller%20authority::Rack%20authorization::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "src/rack/index.ts#CRUD and dashboard decision points",
+      "boundary": "Caller authority",
+      "subsystem": "Rack authorization",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "CRUD and dashboard decision points",
+    "boundary": "Caller authority",
+    "subsystem": "Rack authorization",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "src/rack/index.ts",
+      "src/rack/authorization.ts",
+      "src/rack/dashboard.ts",
+      "src/rack/page.ts",
+      "src/rack/types/actions.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "new",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "review",
+    "reviewed_paths": [
+      "src/rack/index.ts",
+      "src/rack/authorization.ts",
+      "src/rack/dashboard.ts",
+      "src/rack/page.ts",
+      "src/rack/types/actions.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "review",
+        "reviewed_paths": [
+          "src/rack/index.ts",
+          "src/rack/authorization.ts",
+          "src/rack/dashboard.ts",
+          "src/rack/page.ts",
+          "src/rack/types/actions.ts"
+        ],
+        "invariant": "Access must follow the current caller policy.",
+        "method": "source",
+        "result": "Registered data routes invoke their operation policy before accessing rows. Built-in navigation handlers request an authorized tree. Custom action target policies belong to the application.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "src%2Frack%2Findex.ts%23Scoped%20create%20replay%20key%20boundaries::Caller%20authority::Rack%20authorization::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "src/rack/index.ts#Scoped create replay key boundaries",
+      "boundary": "Caller authority",
+      "subsystem": "Rack authorization",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Scoped create replay key boundaries",
+    "boundary": "Caller authority",
+    "subsystem": "Rack authorization",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "src/rack/index.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "new",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "review",
+    "reviewed_paths": [
+      "src/rack/index.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "review",
+        "reviewed_paths": [
+          "src/rack/index.ts"
+        ],
+        "invariant": "Access must follow the current caller policy.",
+        "method": "source",
+        "result": "A single separator combines resource, scope and key.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "replay-scope"
+    ],
+    "unresolved": [
+      "It is unclear whether an audited deployment shares a replay store across independently chosen scopes."
+    ]
+  },
+  {
+    "coverage_id": "src%2Frack%2Fregistry.ts%23Registration%20isolation%20between%20applications::Caller%20authority::Rack%20authorization::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "src/rack/registry.ts#Registration isolation between applications",
+      "boundary": "Caller authority",
+      "subsystem": "Rack authorization",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Registration isolation between applications",
+    "boundary": "Caller authority",
+    "subsystem": "Rack authorization",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "src/rack/registry.ts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "new",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "review",
+    "reviewed_paths": [
+      "src/rack/registry.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "review",
+        "reviewed_paths": [
+          "src/rack/registry.ts"
+        ],
+        "invariant": "Access must follow the current caller policy.",
+        "method": "source",
+        "result": "Module-level registration and rule maps are shared across applications.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "global-registry"
+    ],
+    "unresolved": [
+      "The arrangement and trust boundaries of independently mounted apps are deployment specific."
+    ]
+  },
+  {
+    "coverage_id": "src%2Freact%2Fpage%2FPanel.tsx%23Standalone%20renderer%20registry%20fallback::Caller%20authority::Rack%20authorization::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "src/react/page/Panel.tsx#Standalone renderer registry fallback",
+      "boundary": "Caller authority",
+      "subsystem": "Rack authorization",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Standalone renderer registry fallback",
+    "boundary": "Caller authority",
+    "subsystem": "Rack authorization",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "src/react/page/Panel.tsx"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "new",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "review",
+    "reviewed_paths": [
+      "src/react/page/Panel.tsx"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "review",
+        "reviewed_paths": [
+          "src/react/page/Panel.tsx"
+        ],
+        "invariant": "Access must follow the current caller policy.",
+        "method": "source",
+        "result": "Built-in components can enumerate all registrations when navigation props are absent.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "direct-navigation"
+    ],
+    "unresolved": [
+      "Exposure depends on the views the host mounts and the sensitivity of registered metadata."
+    ]
+  }
+]

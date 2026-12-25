@@ -96,12 +96,12 @@ To use a custom dashboard, register a page under a new key and point `pagePath` 
 
 ## Build custom navigation from the registry
 
-The registry helpers expose the same in-memory data used by the panel sidebar and dashboard.
+Use the request context to obtain the same app-scoped and permission-filtered navigation used by the sidebar and dashboard.
 
 ```ts
-import { getRackTree } from "elysia-rack";
+import { getMountedRackTree } from "elysia-rack";
 
-const tree = getRackTree();
+app.get("/navigation", (ctx) => getMountedRackTree(ctx));
 ```
 
 Each node contains:
@@ -115,7 +115,7 @@ Each node contains:
 
 You can pass the tree to your own component for a custom menu. Resources registered with `hidden: true` are still present in the tree. Filter them out yourself if needed.
 
-The registry is in memory and process-wide. Register resources during startup, not per request.
+For trusted server-side inspection, `getRackTree()` and `getAuthorizedRackTree(ctx)` read the process-wide registry. Register resources during startup.
 
 ## Understand adapter differences
 
