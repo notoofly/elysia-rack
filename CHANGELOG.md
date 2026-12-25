@@ -1,3 +1,18 @@
+## [0.8.0] — 2026-12-25
+
+### Authorization and security
+
+- Add `authorization.default` as a fallback for operation rules. Explicit rules take precedence.
+- Pass trusted application-state permissions to authorization callbacks when request permissions are absent.
+- Scope panel and dashboard navigation to the racks mounted on the serving application. Standalone pages default to empty navigation.
+- Encode idempotency keys as distinct resource, caller scope, and client key components. Configured caller scopes must be nonempty.
+- Require Elysia 1.4.31 or newer in the 1.x series.
+
+### Upgrade notes
+
+- Durable idempotency stores use a new key namespace. Retries across the upgrade can create a second record. See the configuration reference for cutover and migration guidance.
+- Custom pages using registry helpers should use `getMountedRackTree(context)` for request-scoped navigation.
+
 ## [0.7.2] — 2026-12-25
 
 ### CI
