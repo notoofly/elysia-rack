@@ -50,6 +50,8 @@ export default defineConfig({
           items: [
             { text: 'Basic usage', link: '/guides/basic-usage/' },
             { text: 'Common workflows', link: '/guides/common-workflows/' },
+            { text: 'Authorization', link: '/guides/authorization/' },
+            { text: 'Better Auth Admin (unreleased)', link: '/guides/better-auth/' },
             { text: 'Advanced usage', link: '/guides/advanced-usage/' },
           ],
         },

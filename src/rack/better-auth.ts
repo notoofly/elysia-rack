@@ -35,17 +35,34 @@ export function useBetterAuth<A extends AdminAuth>(
   options: { auth: A } & RackAccessPolicy<AdminStatements<NoInfer<A>>>,
 ): CrudAuthorizationOptions {
   const { auth, actions, resource } = options;
-  if (typeof auth.api.getSession !== "function" || typeof auth.api.userHasPermission !== "function") {
+  if (
+    typeof auth?.api?.getSession !== "function" ||
+    typeof auth.api.userHasPermission !== "function"
+  ) {
     throw new TypeError("useBetterAuth requires a Better Auth instance with the Admin plugin");
   }
-  if (!resource.trim()) throw new TypeError("Better Auth resource must have a name");
+  if (typeof resource !== "string" || resource.trim() === "") {
+    throw new TypeError("Better Auth resource must have a name");
+  }
+  if (typeof actions !== "object" || actions === null) {
+    throw new TypeError("Better Auth actions must be an object");
+  }
 
   const mapped: Partial<Record<CrudOperation, string>> = actions;
-  const rules: CrudAuthorizationOptions = { default: false };
+  const rules: CrudAuthorizationOptions = {
+    list: false,
+    detail: false,
+    create: false,
+    replace: false,
+    update: false,
+    delete: false,
+  };
   for (const operation of operations) {
     const action = mapped[operation];
     if (action === undefined) continue;
-    if (typeof action !== "string" || action.trim() === "") throw new TypeError(`Empty Better Auth action for ${operation}`);
+    if (typeof action !== "string" || action.trim() === "") {
+      throw new TypeError(`Better Auth action for ${operation} must have a name`);
+    }
     rules[operation] = async ({ request }) => {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return false;

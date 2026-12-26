@@ -40,7 +40,7 @@ You do not need to build routes, table pages, or forms by hand. You do need to w
 - elysia-rack is a library, not a standalone application. It runs inside your Elysia server.
 - It does not create database tables or run migrations.
 - It does not provide a login system. You add authentication and authorization rules.
-- The dashboard and custom pages have no built-in authorization. Protect them in your application if they must not be public.
+- The dashboard URL and custom pages have no built-in authorization check. Navigation is filtered by each resource's `list` rule, but protect the routes themselves in your application if they must not be public. Custom action endpoints also need their own checks.
 - Reads use the non-standard `QUERY` HTTP method. Reverse proxies, load balancers, and CDNs must allow it.
 - The default idempotency store is held in memory and is not shared between processes.
 - String permission rules fail closed: when no server-trusted permission source is configured, the request is denied. Configure a permission source before relying on them.
@@ -59,6 +59,8 @@ You do not need to build routes, table pages, or forms by hand. You do need to w
 | [Configuration reference](configuration/configuration-reference.md) | Every user-facing option with defaults |
 | [Basic usage](guides/basic-usage.md) | Use the panel, API, and dashboard day to day |
 | [Common workflows](guides/common-workflows.md) | Read-only resources, soft delete, navigation, protection, and theming |
+| [Authorization](guides/authorization.md) | Operation rules, permission sources, denial responses, and navigation filtering |
+| [Better Auth Admin (unreleased)](guides/better-auth.md) | Map Better Auth Admin roles and grants to rack operations |
 | [Advanced usage](guides/advanced-usage.md) | Custom pages, registry helpers, shared stores, and production setup |
 | [ExcelJS integration](guides/exceljs-integration.md) | Use local `.xlsx` files/workbooks as data sources |
 | [Google Sheets integration](guides/google-sheets-integration.md) | Use Google Sheets as a remote data source |

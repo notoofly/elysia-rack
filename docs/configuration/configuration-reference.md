@@ -188,9 +188,9 @@ Validation checks the shape of the data. It does not enforce ownership or busine
 
 ## `authorization`
 
-For Better Auth Admin roles, see [Map permissions to rack operations](../guides/better-auth.md).
+For a full guide with permission sources, denial responses, and navigation filtering, see [Authorization](../guides/authorization.md). For Better Auth Admin roles, see [Use Better Auth Admin permissions with a rack](../guides/better-auth.md) (unreleased, imported from `elysia-rack/better-auth`).
 
-Each operation uses its explicit rule, then falls back to `default`. If both are omitted, access is allowed.
+Each operation uses its explicit rule, then falls back to `default`. If both are omitted, access is allowed. Operation rules do not filter rows by tenant or owner; add row-level scoping in your query or data layer.
 
 ```ts
 authorization: {
@@ -232,12 +232,13 @@ A function rule receives an object with:
 | `request` | The incoming `Request` object |
 | `id` | The item ID for item routes, otherwise `undefined` |
 | `resource` | The model object passed to `rack()` |
+| `permissions` | Server-trusted permission list for this request, if configured |
 
 Return `true` or a truthy value to allow, and `false` to deny with `403`.
 
-### Panel access
+### Panel access and navigation
 
-The panel page uses the `list` rule. The dashboard and custom pages have no built-in authorization.
+The panel page uses the `list` rule. Dashboard and panel navigation include only mounted resources whose `list` rule allows the request, using the same app-scoped lookup as `getMountedRackTree(context)`. The dashboard URL and custom pages are plain Elysia routes without a built-in authorization check; protect them in your application when needed.
 
 ## `query`
 

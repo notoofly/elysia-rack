@@ -159,14 +159,14 @@ Replays with the same key return the stored `201` with an `Idempotent-Replayed: 
 
 ## Authorization
 
-For Better Auth Admin roles, see [Map permissions to rack operations](docs/guides/better-auth.md).
+For rule semantics, permission sources, denial responses, and navigation filtering, see the [Authorization guide](docs/guides/authorization.md).
 
 Set `authorization.default` once, then override individual operations. An omitted operation inherits the default. Without a default, omitted operations allow access.
 
 - `true` / `undefined` — allow
 - `false` — 403
 - A permission string such as `"products.delete"` — checked against context `permissions` (`app.decorate`/`app.state`); fails closed when no server-trusted source is wired. The `x-permissions` header is not trusted.
-- A function receiving `{ operation, request, id, resource }` — return truthy to allow, falsy for 403
+- A function receiving `{ operation, request, id, resource, permissions }` — return truthy to allow, falsy for 403
 
 ```ts
 authorization: {
@@ -175,6 +175,70 @@ authorization: {
   detail: "products.read",
   update: "products.edit",
 }
+```
+
+Operation rules do not filter rows by tenant or owner. Add row-level scoping in your query or data layer when needed.
+
+### Better Auth Admin roles (unreleased)
+
+The `elysia-rack/better-auth` subpath is unreleased; no published package version includes it yet. It maps Better Auth Admin roles and grants to rack rules, with statements and roles defined once in Better Auth. See [Use Better Auth Admin permissions with a rack](docs/guides/better-auth.md) for the complete setup. Login screens, account provisioning, and role assignment belong to your application.
+
+```ts
+// permissions.ts — one source of resource and action names
+import { createAccessControl } from "better-auth/plugins/access";
+import { defaultStatements } from "better-auth/plugins/admin/access";
+import type { RackAccessPolicy } from "elysia-rack/better-auth";
+
+export const statements = {
+  ...defaultStatements,
+  product: ["read", "update"],
+} as const;
+
+export const ac = createAccessControl(statements);
+export const reader = ac.newRole({ product: ["read"] });
+export const editor = ac.newRole({ product: ["read", "update"] });
+
+export const productAccess = {
+  resource: "product",
+  actions: { list: "read", detail: "read", update: "update" },
+} as const satisfies RackAccessPolicy<typeof statements>;
+```
+
+```ts
+// auth.ts — pass the same ac and roles to the Admin plugin
+import { betterAuth } from "better-auth";
+import { admin } from "better-auth/plugins";
+import { defaultRoles } from "better-auth/plugins/admin/access";
+import { database } from "./db";
+import { ac, editor, reader } from "./permissions";
+
+export const auth = betterAuth({
+  baseURL: process.env.BETTER_AUTH_URL,
+  secret: process.env.BETTER_AUTH_SECRET,
+  database,
+  emailAndPassword: { enabled: true },
+  plugins: [
+    admin({ ac, defaultRole: "reader", roles: { ...defaultRoles, reader, editor } }),
+  ],
+});
+```
+
+```ts
+// server.ts — register the rack; unmapped operations deny
+import { Elysia } from "elysia";
+import { dashboard, rack } from "elysia-rack";
+import { useBetterAuth } from "elysia-rack/better-auth";
+import { auth } from "./auth";
+import { db, products } from "./db";
+import { productAccess } from "./permissions";
+
+export const app = new Elysia()
+  .mount(auth.handler)
+  .use(dashboard())
+  .use(rack("/products", {
+    model: { drizzle: { db, table: products } },
+    authorization: useBetterAuth({ auth, ...productAccess }),
+  }));
 ```
 
 ## Dashboard and panels
