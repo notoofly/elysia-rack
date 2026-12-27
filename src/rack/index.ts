@@ -17,7 +17,7 @@ import { authorize, type AuthCheck } from "./authorization.ts";
 import { isJsonRecord, isJsonValue, type JsonValue, type RowData } from "./json.ts";
 import { createMemoryIdempotencyStore } from "./idempotency.ts";
 import { detailFor } from "./openapi.ts";
-import { panelPage, type PanelPageProps } from "./page.ts";
+import { panelFieldConfig, panelPage, type PanelPageProps } from "./page.ts";
 import { parseListQuery } from "./query.ts";
 import {
   getMountedRackTree,
@@ -86,7 +86,7 @@ interface RackContext {
   set?: { headers?: Record<string, string | number | string[]> };
 }
 
-export function rack<TModel extends Rack.CrudModel>(
+function buildRack<TModel extends Rack.CrudModel>(
   path: string,
   options: Rack.RackOptions<TModel>,
 ) {
@@ -109,7 +109,13 @@ export function rack<TModel extends Rack.CrudModel>(
       })) === null
     );
   };
-  const registration = { path, metadata: { ...options.metadata, id: resource }, operations };
+  const metadata = options.metadata?.fields
+    ? {
+        ...options.metadata,
+        fields: panelFieldConfig(options.metadata.fields, options.metadata.hiddenFields, options.query?.filterable),
+      }
+    : options.metadata;
+  const registration = { path, metadata: { ...metadata, id: resource }, operations };
   registerRack(registration, canList);
   const dataAdapter = getAdapter(options.model);
   const adapterOpts: AdapterOptions = {
@@ -131,9 +137,7 @@ export function rack<TModel extends Rack.CrudModel>(
     resource,
     operation,
     adapter,
-    ...(options.metadata !== undefined
-      ? { metadata: options.metadata }
-      : {}),
+    ...(metadata !== undefined ? { metadata } : {}),
   });
 
   const authContext = (
@@ -153,6 +157,19 @@ export function rack<TModel extends Rack.CrudModel>(
   /** Route bodies arrive untyped from the platform; validate to JSON. */
   const jsonBodyOf = (value: unknown): JsonBody =>
     isJsonValue(value) ? value : undefined;
+
+  // DELETE owns the timestamp. The panel restores with a dedicated PATCH.
+  const checkDeletionField = (
+    operation: "create" | "replace" | "update",
+    body: unknown,
+  ) => {
+    const field = adapterOpts.deletedAtField ?? "deletedAt";
+    if (!adapterOpts.softDelete || !isJsonRecord(body) || !Object.hasOwn(body, field))
+      return null;
+    if (operation === "update" && body[field] === null && Object.keys(body).length === 1)
+      return null;
+    return status(403, { error: "Forbidden", operation });
+  };
 
   const maybeBody = (schema?: AnySchema) =>
     schema !== undefined ? { body: schema } : {};
@@ -175,7 +192,7 @@ export function rack<TModel extends Rack.CrudModel>(
         return panelPage(options.page?.path ?? "/panel", {
           racks: await getMountedRackTree(context),
           resource,
-          metadata: options.metadata,
+          metadata,
           actions: options.actions,
           query: options.query,
           operations,
@@ -244,18 +261,47 @@ export function rack<TModel extends Rack.CrudModel>(
     const idemHeader = idem?.header ?? "Idempotency-Key";
     const idemRequired = idem?.required ?? true;
     const idemTtl = idem?.ttl ?? 86400;
-    const idemInflight = new Map<string, Promise<Rack.CrudIdempotencyRecord>>();
+    type CreateResult = { record: Rack.CrudIdempotencyRecord; replayed: boolean };
+    const idemInflight = new Map<string, Promise<CreateResult | undefined>>();
 
-    const buildCreatedBody = (
-      context: RackContext,
-      row: RowData | null | undefined,
-    ) => ({
+    const buildCreatedBody = (row: RowData | null | undefined) => ({
       ...envelope("create"),
       ...(row !== undefined && row !== null ? { data: row } : {}),
       ...(options.settings?.returning !== undefined
         ? { returning: options.settings.returning }
         : {}),
     });
+
+    const keyConflict = () => ({
+      error: "Idempotency key already in use",
+      operation: "create" as const,
+    });
+
+    const unavailable = () => status(503, {
+      error: "Idempotency store is full",
+      operation: "create" as const,
+    });
+
+    async function lookupOrCreate(
+      store: Rack.CrudIdempotencyStore,
+      key: string,
+      replayable: boolean,
+      create: () => Promise<Rack.CrudIdempotencyRecord>,
+    ): Promise<CreateResult | undefined> {
+      const stored = await store.get(key);
+      if (stored !== undefined) return { record: stored, replayed: true };
+      const release = store.tryReserve?.(key);
+      if (store.tryReserve && !release) return undefined;
+      try {
+        const record = await create();
+        // A key alone identifies a retry, but cannot identify its caller.
+        const saved = replayable ? record : { status: 409, body: keyConflict() };
+        await store.set(key, saved, idemTtl);
+        return { record, replayed: false };
+      } finally {
+        release?.();
+      }
+    }
 
     const replay = (context: RackContext, record: Rack.CrudIdempotencyRecord) => {
       if (context.set) {
@@ -277,58 +323,47 @@ export function rack<TModel extends Rack.CrudModel>(
         );
         if (denied) return denied;
 
-        if (idemStore !== undefined) {
-          const clientKey = context.request.headers.get(idemHeader);
-          if (!clientKey) {
-            if (idemRequired)
-              return status(400, {
-                error: `${idemHeader} header is required`,
-                operation: "create" as const,
-              });
-          } else {
-            const scope = idem?.scope?.(authContext(context, "create"));
-            if (idem?.scope && (typeof scope !== "string" || scope.length === 0)) {
-              return status(403, { error: "Forbidden", operation: "create" as const });
-            }
-            // Encoding the tuple also excludes the legacy "::" delimiter from every new key.
-            const scoped = "rack-v2/" + encodeURIComponent(JSON.stringify([resource, scope ?? null, clientKey]));
+        const reserved = checkDeletionField("create", context.body);
+        if (reserved) return reserved;
 
-            const stored = await idemStore.get(scoped);
-            if (stored !== undefined) return replay(context, stored);
-
-            let pending = idemInflight.get(scoped);
-            if (pending === undefined) {
-              pending = (async () => {
-                const row = await dataAdapter.create(
-                  options.model,
-                  jsonBodyOf(context.body),
-                  adapterOpts,
-                );
-                const record: Rack.CrudIdempotencyRecord = {
-                  status: 201,
-                  body: buildCreatedBody(context, row),
-                };
-                await idemStore.set(scoped, record, idemTtl);
-                return record;
-              })();
-              idemInflight.set(scoped, pending);
-              try {
-                return status(201, (await pending).body);
-              } finally {
-                idemInflight.delete(scoped);
-              }
-            }
-
-            return replay(context, await pending);
+        const create = async () => {
+          const row = await dataAdapter.create(options.model, jsonBodyOf(context.body), adapterOpts);
+          return { status: 201, body: buildCreatedBody(row) };
+        };
+        const clientKey = idemStore && context.request.headers.get(idemHeader);
+        if (!idemStore || !clientKey) {
+          if (idemStore && idemRequired) {
+            return status(400, {
+              error: `${idemHeader} header is required`,
+              operation: "create" as const,
+            });
           }
+          return status(201, (await create()).body);
         }
 
-        const row = await dataAdapter.create(
-          options.model,
-          jsonBodyOf(context.body),
-          adapterOpts,
-        );
-        return status(201, buildCreatedBody(context, row));
+        const scope = await idem?.scope?.(authContext(context, "create"));
+        if (idem?.scope && (typeof scope !== "string" || scope.trim().length === 0)) {
+          return status(403, { error: "Forbidden", operation: "create" as const });
+        }
+        const scoped = "rack-v2/" + encodeURIComponent(JSON.stringify([resource, scope ?? null, clientKey]));
+        const pending = idemInflight.get(scoped);
+        if (pending) {
+          if (scope === undefined) return status(409, keyConflict());
+          const result = await pending;
+          return result ? replay(context, result.record) : unavailable();
+        }
+
+        const task = lookupOrCreate(idemStore, scoped, scope !== undefined, create);
+        idemInflight.set(scoped, task);
+        try {
+          const result = await task;
+          if (!result) return unavailable();
+          if (!result.replayed) return status(201, result.record.body);
+          if (scope === undefined) return status(409, keyConflict());
+          return replay(context, result.record);
+        } finally {
+          idemInflight.delete(scoped);
+        }
       },
       {
         ...maybeBody(options.validation?.create),
@@ -380,13 +415,15 @@ export function rack<TModel extends Rack.CrudModel>(
         );
         if (denied) return denied;
         const id = String(context.params?.[primaryKey]);
+        const reserved = checkDeletionField("replace", context.body);
+        if (reserved) return reserved;
         const row = await dataAdapter.replace(
           options.model,
           id,
           jsonBodyOf(context.body),
           adapterOpts,
         );
-        if (row == null) return notFound("replace", id);
+        if (row === null) return notFound("replace", id);
         return {
           ...envelope("replace"),
           id,
@@ -415,13 +452,15 @@ export function rack<TModel extends Rack.CrudModel>(
         );
         if (denied) return denied;
         const id = String(context.params?.[primaryKey]);
+        const reserved = checkDeletionField("update", context.body);
+        if (reserved) return reserved;
         const row = await dataAdapter.update(
           options.model,
           id,
           jsonBodyOf(context.body),
           adapterOpts,
         );
-        if (row == null) return notFound("update", id);
+        if (row === null) return notFound("update", id);
         return {
           ...envelope("update"),
           id,
@@ -455,7 +494,7 @@ export function rack<TModel extends Rack.CrudModel>(
           id,
           adapterOpts,
         );
-        if (row == null) return notFound("delete", id);
+        if (row === null) return notFound("delete", id);
         return {
           ...envelope("delete"),
           id,
@@ -472,4 +511,25 @@ export function rack<TModel extends Rack.CrudModel>(
     );
 
   return app;
+}
+
+/** Mount a resource from a path and its options. */
+export function rack<TModel extends Rack.CrudModel>(
+  path: string,
+  options: Rack.RackOptions<TModel>,
+): ReturnType<typeof buildRack>;
+/** Mount a resource from one reusable configuration object. */
+export function rack<TModel extends Rack.CrudModel>(
+  config: Rack.RackOptions<TModel> & { path: string },
+): ReturnType<typeof buildRack>;
+export function rack<TModel extends Rack.CrudModel>(
+  pathOrConfig: string | (Rack.RackOptions<TModel> & { path: string }),
+  maybeOptions?: Rack.RackOptions<TModel>,
+): ReturnType<typeof buildRack> {
+  if (typeof pathOrConfig === "string") {
+    if (!maybeOptions) throw new TypeError("rack options are required");
+    return buildRack(pathOrConfig, maybeOptions);
+  }
+  const { path, ...options } = pathOrConfig;
+  return buildRack(path, options as Rack.RackOptions<TModel>);
 }

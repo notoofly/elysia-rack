@@ -26,11 +26,22 @@ export function parseListQuery(
   const max = pagination.max ?? 100;
   const fallbackLimit = pagination.default ?? 20;
 
-  const limit = Math.min(
-    Math.max(Number(raw["limit"] ?? raw["perPage"] ?? fallbackLimit) || 1, 1),
-    Math.max(max, 1),
-  );
-  const page = Math.max(Number(raw["page"] ?? 1) || 1, 1);
+  const configuredMax = Number.isSafeInteger(max) && max > 0 ? max : 100;
+  const limitInput = raw["limit"] ?? raw["perPage"] ?? fallbackLimit;
+  const requestedLimit = typeof limitInput === "string" || typeof limitInput === "number"
+    ? Number(limitInput)
+    : NaN;
+  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0
+    ? Math.min(requestedLimit, configuredMax)
+    : 1;
+  const pageInput = raw["page"] ?? 1;
+  const requestedPage = typeof pageInput === "string" || typeof pageInput === "number"
+    ? Number(pageInput)
+    : NaN;
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 &&
+      (requestedPage - 1) <= Math.floor(Number.MAX_SAFE_INTEGER / limit)
+    ? requestedPage
+    : 1;
 
   const search =
     typeof raw["search"] === "string" && raw["search"].length > 0

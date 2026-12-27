@@ -90,19 +90,19 @@ Create requests use idempotency keys by default to prevent duplicates when a cli
 
 ### Can I reuse the same idempotency key on different resources?
 
-Yes. Keys are scoped per resource, and per caller when `idempotency.scope` is set. Without `scope`, all callers share one namespace, so set it when multiple principals use the same rack instance.
+Yes. Keys are scoped per resource. Within a resource, unscoped callers share one namespace and duplicate keys return `409`. Set `idempotency.scope` from a verified caller identity to isolate keys and enable replay for the same caller.
 
 ### How long are idempotency keys remembered?
 
-The default TTL is 86400 seconds (24 hours). Change it with `idempotency.ttl`.
+The default TTL is 86400 seconds (24 hours). Change it with `idempotency.ttl`. The default memory store accepts up to 1,000 pending and live keys, with a limit of 100 per verified caller scope. A new key returns `503` when either limit is reached.
 
 ### Why does search not appear in the panel?
 
 Search appears only when `query.searchable` contains fields.
 
-### Why does search fail on SQLite?
+### How does Drizzle search work across databases?
 
-The Drizzle adapter uses the PostgreSQL `ILIKE` operator, which SQLite does not support. Use filters or a database that supports `ILIKE`. See [Common issues](troubleshooting/common-issues.md).
+The adapter uses `ILIKE` on PostgreSQL and `LIKE` on SQLite and MySQL. See [Common issues](troubleshooting/common-issues.md).
 
 ### Why is a filter ignored?
 

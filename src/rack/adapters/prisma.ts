@@ -1,7 +1,7 @@
 import { isJsonRecord, type Cell, type JsonValue, type RowData } from "../json.ts";
 import type { ParsedListQuery } from "../query.ts";
 import type { Rack } from "../types/index.ts";
-import { coerceIdValue, type AdapterOptions, type CrudAdapter, type FieldDescriptor, type JsonBody, type ListResult } from "./index.ts";
+import { coerceIdValue, isAmbiguousNumericId, type AdapterOptions, type CrudAdapter, type FieldDescriptor, type JsonBody, type ListResult } from "./index.ts";
 
 /**
  * Minimal Prisma delegate surface used by the adapter. Prisma's generated
@@ -72,17 +72,19 @@ function isNotFound(error: unknown): boolean {
 
 async function applyUpdate(
   delegate: PrismaDelegate,
-  primaryKey: string,
+  opts: AdapterOptions,
   id: string,
   body: JsonBody,
-  returning?: boolean,
 ): Promise<RowData | null | undefined> {
+  if (isAmbiguousNumericId(id)) return null;
   try {
+    const restoring = opts.softDelete === true && isJsonRecord(body) &&
+      body[opts.deletedAtField ?? "deletedAt"] === null;
     const row = await delegate.update({
-      where: { [primaryKey]: coerceIdValue(id) },
+      where: { [opts.primaryKey]: coerceIdValue(id), ...deletedAtFilter(opts, restoring) },
       data: isJsonRecord(body) ? body : {},
     });
-    return returning === false ? undefined : row;
+    return opts.returning === false ? undefined : row;
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
@@ -115,6 +117,7 @@ export const prismaAdapter: CrudAdapter = {
   },
 
   async detail(model, id, opts) {
+    if (isAmbiguousNumericId(id)) return null;
     const delegate = delegateOf(model);
     return delegate.findFirst({
       where: {
@@ -133,26 +136,25 @@ export const prismaAdapter: CrudAdapter = {
   async replace(model, id, body, opts) {
     return applyUpdate(
       delegateOf(model),
-      opts.primaryKey,
+      opts,
       id,
       body,
-      opts.returning,
     );
   },
 
   async update(model, id, body, opts) {
     return applyUpdate(
       delegateOf(model),
-      opts.primaryKey,
+      opts,
       id,
       body,
-      opts.returning,
     );
   },
 
   async remove(model, id, opts) {
+    if (isAmbiguousNumericId(id)) return null;
     const delegate = delegateOf(model);
-    const where = { [opts.primaryKey]: coerceIdValue(id) };
+    const where = { [opts.primaryKey]: coerceIdValue(id), ...deletedAtFilter(opts) };
     try {
       const row = opts.softDelete
         ? await delegate.update({

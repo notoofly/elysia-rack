@@ -1,6 +1,6 @@
 # Use Better Auth Admin permissions with a rack
 
-**Unreleased.** No published package version includes `elysia-rack/better-auth` yet. The example was verified with Better Auth `1.7.32` and Elysia `1.4.34`.
+**Available since version 0.8.0.** The example was verified with Better Auth `1.7.32` and Elysia `1.4.34`.
 
 `useBetterAuth()` turns Better Auth Admin roles and grants into `rack()` authorization rules. Statements, roles, and grants are defined once in Better Auth. The rack only maps its six operations to actions from that policy, so changing a user's grant does not require changing the rack configuration. Initializing the adapter does not change roles or write grants to the database.
 

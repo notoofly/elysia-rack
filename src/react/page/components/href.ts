@@ -15,6 +15,14 @@ export function href(
   return str ? `?${str}` : "?";
 }
 
+/** Record count for initial rendering and live updates. */
+export function pageRange(page: number, limit: number, total: number): string {
+  if (total === 0) return "0 records";
+  const start = (page - 1) * limit + 1;
+  if (start > total) return `0 of ${total} records`;
+  return `${start}–${Math.min(page * limit, total)} of ${total} records`;
+}
+
 /**
  * Page numbers with ellipsis for pagination.
  * Shared by the server renderer and the browser client.

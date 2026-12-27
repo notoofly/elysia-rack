@@ -3,11 +3,21 @@ import {
   assertUniquePrimaryKeys,
   buildCreatedRow,
   describeHeaders,
+  findRecordById,
   nextPrimaryKey,
   queryRows,
 } from "../../src/rack/adapters/spreadsheet.ts";
 
 describe("spreadsheet shared helpers", () => {
+  it("does not confuse textual ids with numeric aliases", () => {
+    const rows = [
+      { row: 2, data: { id: 1, name: "numeric" } },
+      { row: 3, data: { id: "01", name: "text" } },
+    ];
+    expect(findRecordById(rows, "id", "01")?.data.name).toBe("text");
+    expect(findRecordById(rows, "id", "1")?.data.name).toBe("numeric");
+    expect(findRecordById(rows, "id", "1e0")).toBeNull();
+  });
   it("describes headers and infers kinds", () => {
     const fields = describeHeaders(["id", "name", "active", "count"], [
       { id: 1, name: "A", active: true, count: 2 },
@@ -50,6 +60,7 @@ describe("spreadsheet shared helpers", () => {
 
   it("generates next numeric primary key and detects duplicates", () => {
     expect(nextPrimaryKey([{ id: 1 }, { id: 3 }], "id")).toBe(4);
+    expect(nextPrimaryKey([{ id: Number.MAX_SAFE_INTEGER }], "id")).toMatch(/^row_/);
     expect(() => assertUniquePrimaryKeys([{ id: 1 }, { id: 1 }], "id")).toThrow(
       /Duplicate primary key/,
     );

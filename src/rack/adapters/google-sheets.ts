@@ -85,22 +85,27 @@ async function loadGoogleApis(): Promise<GoogleApisModule> {
 
 const sheetsCache = new WeakMap<object, SheetsApi>();
 const metaCache = new WeakMap<object, SheetMeta>();
-const writeLocks = new WeakMap<object, Promise<void>>();
+const writeLocks = new Map<string, Promise<void>>();
 
-async function withWriteLock<T>(key: object, fn: () => Promise<T>): Promise<T> {
+async function withWriteLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = writeLocks.get(key) ?? Promise.resolve();
   let release!: () => void;
   const current = new Promise<void>((resolve) => {
     release = resolve;
   });
-  writeLocks.set(key, prev.then(() => current));
+  const queued = prev.then(() => current);
+  writeLocks.set(key, queued);
   await prev;
   try {
     return await fn();
   } finally {
     release();
-    if (writeLocks.get(key) === current) writeLocks.delete(key);
+    if (writeLocks.get(key) === queued) writeLocks.delete(key);
   }
+}
+
+function writeLockKey(config: GoogleSheetsConfig): string {
+  return JSON.stringify([config.spreadsheetId, config.worksheet]);
 }
 
 function headerRowNumber(config: GoogleSheetsConfig): number {
@@ -194,7 +199,11 @@ async function fetchMeta(config: GoogleSheetsConfig, api: SheetsApi): Promise<Sh
   } catch (error) {
     normalizeSheetsError(error);
   }
-  const rawHeaders = (headerValues[0] ?? []).map(normalizeHeader);
+  const rawHeaders = Array.from(headerValues[0] ?? [], normalizeHeader);
+  const lastHeader = rawHeaders.findLastIndex((header) => Boolean(header));
+  if (rawHeaders.slice(0, lastHeader).some((header) => !header)) {
+    throw spreadsheetError("INVALID_HEADER", "Header row contains an empty column between named columns");
+  }
   const headers = rawHeaders.filter((h): h is string => Boolean(h));
   if (headers.length === 0)
     throw spreadsheetError("INVALID_HEADER", `No headers found at row ${hr}`);
@@ -268,7 +277,8 @@ async function readRecords(config: GoogleSheetsConfig, api: SheetsApi, opts: Ada
 function valuesForRow(headers: string[], row: RowData): unknown[] {
   return headers.map((h) => {
     const value = row[h];
-    return value === undefined ? null : value;
+    // Sheets skips null inputs; an empty string actually clears the cell.
+    return value == null ? "" : value;
   });
 }
 
@@ -332,7 +342,8 @@ export const googleSheetsAdapter: CrudAdapter = {
   async create(model, body, opts) {
     const config = configOf(model);
     const o = withPrimaryKey(opts, config);
-    return withWriteLock(config as object, async () => {
+    return withWriteLock(writeLockKey(config), async () => {
+      invalidateMeta(config);
       const api = await getSheetsApi(config);
       const { meta, headers: initialHeaders, records } = await readRecords(config, api, o);
       const headers = [...initialHeaders];
@@ -371,13 +382,15 @@ export const googleSheetsAdapter: CrudAdapter = {
   async remove(model, id, opts) {
     const config = configOf(model);
     const o = withPrimaryKey(opts, config);
-    return withWriteLock(config as object, async () => {
+    return withWriteLock(writeLockKey(config), async () => {
+      invalidateMeta(config);
       const api = await getSheetsApi(config);
       const { meta, headers, records } = await readRecords(config, api, o);
       const rec = findRecordById(records, o.primaryKey, id);
       if (!rec) return null;
       if (opts.softDelete) {
         const deletedAt = opts.deletedAtField ?? "deletedAt";
+        if (rec.data[deletedAt] != null) return null;
         const nextHeaders = headers.includes(deletedAt) ? headers : [...headers, deletedAt];
         const next = { ...rec.data, [deletedAt]: new Date().toISOString() };
         if (nextHeaders.length !== headers.length) await ensureHeaderRow(config, api, nextHeaders);
@@ -430,7 +443,8 @@ async function mutate(
 ): Promise<RowData | null | undefined> {
   const config = configOf(model);
   const o = withPrimaryKey(opts, config);
-  return withWriteLock(config as object, async () => {
+  return withWriteLock(writeLockKey(config), async () => {
+    invalidateMeta(config);
     const api = await getSheetsApi(config);
     const { headers: initialHeaders, records } = await readRecords(config, api, o);
     const headers = [...initialHeaders];

@@ -1,4 +1,5 @@
 import type { RowData } from "../../rack/json.ts";
+import { parseListQuery } from "../../rack/query.ts";
 import type { FieldDescriptor } from "../../rack/adapters/index.ts";
 import type { Rack } from "../../rack/types/index.ts";
 import type { RackRegistration, RackTreeNode } from "../../rack/registry.ts";
@@ -195,11 +196,7 @@ export interface PanelProps {
 
 export default async function Panel(props: PanelProps) {
   const params = props.params ?? {};
-  const page = Math.max(Number(params.page ?? 1) || 1, 1);
-  const limit = Math.max(
-    Number(params.limit ?? props.query?.pagination?.default ?? 20) || 1,
-    1,
-  );
+  const { page, limit, includeDeleted } = parseListQuery(params, props.query);
 
   let rows: RowData[] = [];
   let total = 0;
@@ -228,26 +225,25 @@ export default async function Panel(props: PanelProps) {
     columns: rawColumns,
     config: props.metadata?.fields,
     hiddenFields: props.metadata?.hiddenFields,
+    filterable: props.query?.filterable,
     primaryKey: pk,
     deletedAtField: deletedAt,
   });
-  const tableFields = fields.filter((f) => !f.hideInTable);
   const formFields = fields.filter((f) => !f.hideInForm && !f.autoIncrement);
   const createFields = formFields;
   const editFields = formFields.filter((f) => f.name !== pk);
   const isRequired = (f: PanelField) => !f.nullable && f.kind !== "boolean";
   const canCreate = props.operations?.create !== false;
-  const canEdit =
-    props.operations?.update !== false || props.operations?.replace !== false;
   const canDelete = props.operations?.delete !== false;
   const canUpdate = props.operations?.update !== false;
   const canView = props.operations?.detail !== false;
+  const canBulkEdit = canUpdate && editFields.length > 0;
+  const canEdit = canView && canBulkEdit;
   const softDelete = props.softDelete === true;
-  const selectable = canEdit || canDelete;
+  const selectable = canBulkEdit || canDelete;
   const allActions = props.actions ?? [];
   const rowActions = allActions.filter((a) => (a.scope ?? "row") === "row");
   const toolbarActions = allActions.filter((a) => a.scope === "toolbar");
-  const includeDeleted = params.includeDeleted === "true";
 
   // Load entire tree for sidebar, highlight active panel
   const tree = (props.racks ?? []).filter((r) => !r.metadata.hidden);
@@ -309,7 +305,7 @@ export default async function Panel(props: PanelProps) {
                   Delete selected
                 </button>
               ) : null}
-              {canEdit ? (
+              {canBulkEdit ? (
                 <span className="inline-flex items-center gap-2">
                   <select
                     data-bulk-field
@@ -351,7 +347,8 @@ export default async function Panel(props: PanelProps) {
               sortable={props.query?.sortable}
               params={params}
               selectable={selectable}
-              editable={canEdit || canDelete}
+              editable={canEdit}
+              deletable={canDelete}
               viewable={canView}
               actions={rowActions}
               primaryKey={pk}

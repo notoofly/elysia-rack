@@ -1,4 +1,4 @@
-import { href, pageWindow } from "./href.ts";
+import { href, pageRange, pageWindow } from "./href.ts";
 
 export interface PaginationProps {
   page: number;
@@ -18,12 +18,10 @@ const disabledClass =
   "border-border text-text-disabled rounded-md border px-2.5 py-1 text-xs";
 
 export function Pagination({ page, totalPages, total, limit, params }: PaginationProps) {
-  const from = total === 0 ? 0 : (page - 1) * limit + 1;
-  const to = Math.min(page * limit, total);
   return (
     <nav className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
       <p className="text-text-muted text-xs" data-panel-count>
-        {total === 0 ? "0 records" : `${from}–${to} of ${total} records`}
+        {pageRange(page, limit, total)}
       </p>
       <div className="flex items-center gap-1" data-panel-pages>
         {page > 1 ? (

@@ -99,6 +99,72 @@ describe("dashboard rendering", () => {
   });
 });
 
+describe("Panel pagination", () => {
+  const render = async (params: Record<string, string>) =>
+    renderToStaticMarkup(await Panel({
+      params,
+      query: { pagination: { default: 10, max: 15 } },
+      softDelete: true,
+      load: async () => ({ data: [], total: 55 }),
+    }));
+
+  it("uses the same limit cap and perPage alias as the list route", async () => {
+    expect(await render({ page: "2", limit: "200" })).toContain("16–30 of 55 records");
+    expect(await render({ page: "3", perPage: "4" })).toContain("9–12 of 55 records");
+  });
+
+  it("normalizes invalid inputs and recognizes includeDeleted=1", async () => {
+    const html = await render({ page: "1.5", limit: "Infinity", includeDeleted: "1" });
+    expect(html).toContain("1–1 of 55 records");
+    expect(html).toContain("Hide deleted");
+  });
+
+  it("does not reverse the range on a page beyond the last record", async () => {
+    expect(await render({ page: "7" })).toContain("0 of 55 records");
+  });
+});
+
+describe("Panel operation controls", () => {
+  const render = async (operations: Rack.CrudOperationsOptions) =>
+    renderToStaticMarkup(await Panel({
+      operations,
+      softDelete: true,
+      load: async () => ({
+        data: [{ id: 1, name: "Alice", deletedAt: null }, { id: 2, name: "Bob", deletedAt: "2026-01-01" }],
+        total: 2,
+      }),
+    }));
+
+  it("keeps update and restore independent of delete", async () => {
+    const html = await render({ delete: false });
+    expect(html).toContain('data-edit-id="1"');
+    expect(html).toContain('data-restore-id="2"');
+    expect(html).toContain("data-bulk-apply");
+    expect(html).not.toContain("data-deletable");
+    expect(html).not.toContain("data-delete-id");
+    expect(html).not.toContain("data-bulk-delete");
+  });
+
+  it("keeps delete without offering PATCH when only PUT is enabled for edits", async () => {
+    const html = await render({ update: false, replace: true });
+    expect(html).toContain("data-deletable");
+    expect(html).toContain('data-delete-id="1"');
+    expect(html).toContain("data-bulk-delete");
+    expect(html).not.toContain("data-editable");
+    expect(html).not.toContain("data-edit-id=");
+    expect(html).not.toContain("data-restore-id");
+    expect(html).not.toContain("data-bulk-apply");
+  });
+
+  it("only offers edits that do not require the disabled detail route", async () => {
+    const html = await render({ detail: false, delete: false });
+    expect(html).not.toContain("data-edit-id=");
+    expect(html).not.toContain("data-view-id=");
+    expect(html).toContain("data-bulk-apply");
+    expect(html).toContain('data-restore-id="2"');
+  });
+});
+
 describe("DataTable custom actions", () => {
   it("renders row actions with the resolved primary key", () => {
     const html = renderToStaticMarkup(
@@ -150,6 +216,18 @@ describe("DataTable detail and restore", () => {
       order: 0,
     },
   ];
+
+  it("keeps known columns on an empty table and defers unknown columns to the server", () => {
+    const empty = renderToStaticMarkup(
+      <DataTable fields={fields} rows={[]} params={{}} sortable={["id"]} />,
+    );
+    expect(empty).toContain("No records found.");
+    expect(empty).toContain('data-col="id"');
+    expect(empty).toContain('data-sort-link="id"');
+    expect(empty).not.toContain("data-needs-fields");
+    const unknown = renderToStaticMarkup(<DataTable fields={[]} rows={[]} params={{}} />);
+    expect(unknown).toContain("data-needs-fields");
+  });
 
   it("renders View for rows and Restore for soft-deleted rows", () => {
     const html = renderToStaticMarkup(
@@ -246,6 +324,36 @@ describe("Panel field config and relations", () => {
 });
 
 describe("Panel field visibility", () => {
+  it("skips hidden relations and still populates explicit filter options", async () => {
+    let loads = 0;
+    const props = {
+      metadata: {
+        hiddenFields: ["owner"],
+        fields: {
+          owner: { relation: { load: async () => {
+            loads++;
+            return [{ value: 1, label: "Owner option" }];
+          } } },
+          code: {
+            hideInTable: true,
+            hideInForm: true,
+            relation: { options: [{ value: 2, label: "Private code" }] },
+          },
+        },
+      },
+      load: async () => ({ data: [{ id: 3, owner: 1, code: 2 }], total: 1 }),
+    };
+    const hidden = renderToStaticMarkup(await Panel(props));
+    expect(loads).toBe(0);
+    expect(hidden).not.toContain("Owner option");
+    expect(hidden).not.toContain("Private code");
+    const filtered = renderToStaticMarkup(await Panel({ ...props, query: { filterable: ["owner"] } }));
+    expect(loads).toBe(1);
+    expect(filtered).toContain('<select name="owner"');
+    expect(filtered).toContain("Owner option");
+    expect(filtered).not.toContain("Private code");
+  });
+
   it("hides metadata.hiddenFields from columns and forms", async () => {
     const stream = await renderToReadableStream(
       <Panel

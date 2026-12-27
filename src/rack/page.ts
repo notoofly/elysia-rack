@@ -11,6 +11,24 @@ import type { Rack } from "./types/index.ts";
  */
 export const PANEL_PAGE_KEY = "@elysia-panel/react";
 
+/** Only expose a relation if a table, form or explicit filter uses it. */
+export function panelFieldConfig(
+  fields: Rack.CrudMetadata["fields"],
+  hiddenFields?: readonly string[],
+  filterable?: readonly string[],
+): Rack.CrudMetadata["fields"] {
+  if (!fields) return fields;
+  const result = { ...fields };
+  for (const [name, field] of Object.entries(fields)) {
+    if (!field?.relation || filterable?.includes(name)) continue;
+    if (hiddenFields?.includes(name) || (field.hideInTable && (field.hideInForm || field.readOnly))) {
+      const { relation, ...display } = field;
+      result[name] = display;
+    }
+  }
+  return result;
+}
+
 export interface PanelPageProps {
   racks?: RackTreeNode[];
   resource: string;

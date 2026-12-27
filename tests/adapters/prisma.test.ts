@@ -123,6 +123,38 @@ describe("prismaAdapter.detail", () => {
 });
 
 describe("prismaAdapter mutations", () => {
+  it("does not query numeric aliases that differ from the authorized id", async () => {
+    const { calls, model } = mockDelegate();
+    for (const id of ["01", "1e0", "+1", "9007199254740993", "Infinity", "-Infinity", "1e400"]) {
+      expect(await prismaAdapter.detail(model, id, opts)).toBeNull();
+      expect(await prismaAdapter.update(model, id, {}, opts)).toBeNull();
+      expect(await prismaAdapter.replace(model, id, {}, opts)).toBeNull();
+      expect(await prismaAdapter.remove(model, id, opts)).toBeNull();
+    }
+    expect(calls).toHaveLength(0);
+  });
+  it("atomically restricts ordinary writes to live rows and permits explicit restore", async () => {
+    const calls: any[] = [];
+    const model = mockDelegate({
+      update: async (args: any) => {
+        calls.push(args);
+        if (args.where.removedAt === null) throw { code: "P2025" };
+        return { ...ROW, ...args.data };
+      },
+    }).model;
+    const soft = { ...opts, softDelete: true, deletedAtField: "removedAt" };
+    expect(await prismaAdapter.update(model, "1", { name: "blocked" }, soft)).toBeNull();
+    expect(await prismaAdapter.replace(model, "1", { name: "blocked" }, soft)).toBeNull();
+    expect(calls[0].where).toEqual({ id: 1, removedAt: null });
+    expect(calls[1].where).toEqual({ id: 1, removedAt: null });
+    expect(await prismaAdapter.update(model, "1", { removedAt: null }, soft)).toMatchObject({ removedAt: null });
+    expect(calls[2].where).toEqual({ id: 1 });
+  });
+  it("restricts soft delete to live rows", async () => {
+    const { calls, model } = mockDelegate();
+    await prismaAdapter.remove(model, "1", { ...opts, softDelete: true });
+    expect(called(calls, "update").where).toEqual({ id: 1, deletedAt: null });
+  });
   it("creates and honors returning false", async () => {
     const { calls, model } = mockDelegate();
     expect(

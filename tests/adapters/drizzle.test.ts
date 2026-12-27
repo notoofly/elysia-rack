@@ -115,6 +115,15 @@ describe("drizzleAdapter.detail", () => {
     expect(await drizzleAdapter.detail(model(), "abc", opts)).toBeNull();
   });
 
+  it("rejects fractional, out-of-range and non-finite integer IDs before querying", async () => {
+    for (const id of ["1.5", "Infinity", "-Infinity", "1e400", "2147483648", "-2147483649"]) {
+      expect(await drizzleAdapter.detail(model(), id, opts)).toBeNull();
+      expect(await drizzleAdapter.replace(model(), id, { name: "x" }, opts)).toBeNull();
+      expect(await drizzleAdapter.update(model(), id, { name: "x" }, opts)).toBeNull();
+      expect(await drizzleAdapter.remove(model(), id, opts)).toBeNull();
+    }
+  });
+
   it("hides soft-deleted rows", async () => {
     await drizzleAdapter.remove(model(), "1", { ...opts, softDelete: true });
     expect(await drizzleAdapter.detail(model(), "1", { ...opts, softDelete: true })).toBeNull();
@@ -180,6 +189,8 @@ describe("drizzleAdapter mutations", () => {
       softDelete: true,
     })) as any;
     expect(soft.deletedAt).toBeInstanceOf(Date);
+    expect(await drizzleAdapter.remove(model(), "1", { ...opts, softDelete: true })).toBeNull();
+    expect((await drizzleAdapter.detail(model(), "1", opts) as any).deletedAt).toEqual(soft.deletedAt);
     const listed = await drizzleAdapter.list(model(), baseQuery(), {
       ...opts,
       softDelete: true,

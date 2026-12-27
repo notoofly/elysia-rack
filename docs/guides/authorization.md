@@ -2,7 +2,7 @@
 
 Authorization in elysia-rack is application code, not a login system. Your app authenticates the caller and provides permission data. elysia-rack uses that data to allow or deny each CRUD operation and to build per-caller navigation.
 
-To resolve permissions from Better Auth Admin roles, see [Use Better Auth Admin permissions with a rack](better-auth.md). That adapter is unreleased and imports from `elysia-rack/better-auth`.
+To resolve permissions from Better Auth Admin roles, see [Use Better Auth Admin permissions with a rack](better-auth.md). The adapter is available from `elysia-rack/better-auth` since version 0.8.0.
 
 Rules are configured in the top-level `authorization` option of `rack(path, options)`. They are not nested under `settings`.
 
@@ -23,7 +23,13 @@ Each operation has its own rule. Rules are evaluated independently.
 
 Operation rules decide whether a request may perform an operation. They do not filter rows by tenant, owner, or any other field. Add row-level scoping in the query or data layer when callers should only see or modify their own records.
 
-Two different options can close the same feature:
+Authorization callbacks run before the adapter operation, not in the same database transaction. If access depends on ownership or grants that can change concurrently, enforce the predicate atomically in the data layer (for example with row-level security or a conditional write). A separate callback lookup cannot guarantee that a later operation sees the same state. List rules also do not filter individual rows.
+
+Item rules receive the route ID as text. Numeric Drizzle and Prisma IDs must use their canonical representation: aliases such as `01`, `+1`, and `1e0` do not resolve to ID `1`. Spreadsheet IDs are compared by their exact string representation. Prisma does not expose primary-key types to this adapter, so ambiguous numeric-looking text IDs are also rejected there.
+
+With soft delete enabled, only DELETE can set the deletion timestamp. Restoring a record requires the `update` grant and a PATCH containing only the configured deletion field set to `null`. A `replace` grant alone cannot restore a record.
+
+There are two ways to restrict an operation.
 
 - `operations.<operation>: false` removes the route. The response is `404`.
 - `authorization.<operation>` keeps the route but checks access. A denial is `403`.
@@ -55,7 +61,7 @@ rack("/catalog/products", {
 | `true` | Allow |
 | `false` | Deny with `403` |
 | String | Require that permission from a server-trusted source |
-| Function | Await it; a truthy result allows, a falsy result denies with `403` |
+| Function | Await it; only the boolean `true` allows, all other results deny with `403` |
 
 Function rules may be synchronous or asynchronous.
 

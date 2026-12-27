@@ -23,7 +23,7 @@ export interface AuthCheck<TModel = Rack.CrudModel> {
  *   source: `permissions` decorated on context (e.g. by an auth plugin) or
  *   `permissions` in `app.state`. The caller-controlled `x-permissions`
  *   header is never trusted. No source wired → deny (fail closed).
- * - `function` → awaited, `false` → 403
+ * - `function` → awaited, only `true` allows access
  */
 /** String-permission lists decorated on the store. */
 function isStringArray(value: JsonValue | undefined): value is readonly string[] {
@@ -64,5 +64,5 @@ export async function authorize<TModel extends Rack.CrudModel>(
     resource: ctx.resource,
     permissions: granted,
   });
-  return allowed ? null : forbidden();
+  return allowed === true ? null : forbidden();
 }

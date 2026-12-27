@@ -132,3 +132,12 @@ export function coerceIdValue(id: string, columnType?: string): string | number 
   const n = Number(id);
   return Number.isNaN(n) ? id : n;
 }
+
+/** Reject numeric spellings that would identify a different string in auth rules. */
+export function isAmbiguousNumericId(id: string): boolean {
+  if (id.trim() === "") return false;
+  const value = Number(id);
+  if (Number.isNaN(value)) return false;
+  return !Number.isFinite(value) || String(value) !== id ||
+    (Number.isInteger(value) && !Number.isSafeInteger(value));
+}

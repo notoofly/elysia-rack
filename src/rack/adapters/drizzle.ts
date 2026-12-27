@@ -18,6 +18,7 @@ import type { ParsedListQuery } from "../query.ts";
 import type { Rack } from "../types/index.ts";
 import {
   coerceIdValue,
+  isAmbiguousNumericId,
   isNumericColumn,
   type AdapterOptions,
   type CrudAdapter,
@@ -128,9 +129,15 @@ function resolvableId(
 ): string | number | null {
   const col = table?.[primaryKey];
   const columnType = col?.columnType ?? col?.dataType;
+  if (isNumericColumn(columnType) && isAmbiguousNumericId(id)) return null;
   const value = coerceIdValue(id, columnType);
-  if (col && isNumericColumn(columnType) && typeof value !== "number")
-    return null;
+  if (col && isNumericColumn(columnType)) {
+    if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
+    if ((columnType === "PgSmallInt" || columnType === "PgSmallSerial") &&
+        (value < -32768 || value > 32767)) return null;
+    if ((columnType === "PgInteger" || columnType === "PgSerial") &&
+        (value < -2147483648 || value > 2147483647)) return null;
+  }
   return value;
 }
 
@@ -243,9 +250,23 @@ async function findByKey(
   );
 }
 
-function isEmptyBody(body: JsonBody): boolean {
-  return bodyRecord(body).constructor === Object && Object.keys(bodyRecord(body)).length === 0;
-}
+const writeByKey: CrudAdapter["update"] = async (model, id, body, opts) => {
+  const db = dbOf(model);
+  const table = tableOf(model);
+  const key = resolvableId(table, opts.primaryKey, id);
+  if (key === null) return null;
+  const values = bodyRecord(body);
+  const row = Object.keys(values).length === 0
+    ? await findByKey(db, table, opts, key)
+    : await applyUpdate(
+        db,
+        table,
+        keyCondition(table, opts, key, values),
+        coerceBodyValues(table, values),
+      );
+  if (row === null) return null;
+  return opts.returning === false ? undefined : row;
+};
 
 // Date-kind columns (e.g. `integer(..., { mode: "timestamp" })`) map with
 // `value.getTime()`, so string bodies from JSON/forms must become `Date`.
@@ -334,44 +355,17 @@ export const drizzleAdapter: CrudAdapter = {
     return firstRow(db.insert(table).values(values).returning());
   },
 
-  async replace(model, id, body, opts) {
-    const db = dbOf(model);
-    const table = tableOf(model);
-    const key = resolvableId(table, opts.primaryKey, id);
-    if (key === null) return null;
-    if (isEmptyBody(body)) return findByKey(db, table, opts, key);
-    const row = await applyUpdate(
-      db,
-      table,
-      keyCondition(table, opts, key, body),
-      coerceBodyValues(table, bodyRecord(body)),
-    );
-    if (row === null) return null;
-    return opts.returning === false ? undefined : row;
-  },
-
-  async update(model, id, body, opts) {
-    const db = dbOf(model);
-    const table = tableOf(model);
-    const key = resolvableId(table, opts.primaryKey, id);
-    if (key === null) return null;
-    if (isEmptyBody(body)) return findByKey(db, table, opts, key);
-    const row = await applyUpdate(
-      db,
-      table,
-      keyCondition(table, opts, key, body),
-      coerceBodyValues(table, bodyRecord(body)),
-    );
-    if (row === null) return null;
-    return opts.returning === false ? undefined : row;
-  },
+  replace: writeByKey,
+  update: writeByKey,
 
   async remove(model, id, opts) {
     const db = dbOf(model);
     const table = tableOf(model);
     const key = resolvableId(table, opts.primaryKey, id);
     if (key === null) return null;
-    const cond = eq(columnOf(table, opts.primaryKey), key);
+    const keyMatch = eq(columnOf(table, opts.primaryKey), key);
+    const alive = aliveCondition(table, opts, opts.softDelete ?? false);
+    const cond = alive ? and(keyMatch, alive) : keyMatch;
     const row = await firstRow(
       opts.softDelete
         ? db

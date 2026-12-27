@@ -1,6 +1,6 @@
 {
   "name": "elysia-rack",
-  "version": "0.8.0",
+  "version": "0.8.5",
   "description": "Model-driven CRUD rack for Elysia: REST + QUERY routes, validation, authorization, OpenAPI metadata, and React panel rendering.",
   "type": "module",
   "license": "MIT",
@@ -65,12 +65,13 @@
   "scripts": {
     "dev": "bun run playground/basic.ts",
     "test": "bun test --coverage",
+    "test:browser": "bun run tests/browser/panel.tsx",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
     "build": "bun run clean && bun run build:css && bun run build:js && bun run build:dts && bun run build:client",
     "build:css": "tailwindcss -i src/react/page/panel.css -o dist/panel.css --minify",
     "build:js": "bun build ./src/rack/index.ts ./src/rack/better-auth.ts ./src/rack/exceljs.ts ./src/rack/google-sheets.ts ./src/react/index.ts --outdir ./dist --target node --format esm --splitting --external elysia --external react --external react-dom --external lucide-react --external exceljs --external googleapis --external drizzle-orm",
-    "build:client": "bun build src/react/page/client/panel.ts --outfile dist/panel-app.js --target browser --format esm && bun build src/react/page/client/theme.ts --outfile dist/panel-theme.js --target browser --format esm && mkdir -p dist && cp src/react/app.html dist/app.html 2>/dev/null || true",
+    "build:client": "bun build src/react/page/client/panel.ts --outfile dist/panel-app.js --target browser --format esm && bun build src/react/page/client/theme.ts --outfile dist/panel-theme.js --target browser --format esm && cp src/react/app.html dist/app.html",
     "build:dts": "tsc -p tsconfig.build.json",
     "prepublishOnly": "bun run typecheck && bun run build",
     "docs:build": "vitepress build docs",

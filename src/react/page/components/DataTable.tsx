@@ -11,6 +11,7 @@ export interface DataTableProps {
   params: Record<string, string>;
   selectable?: boolean;
   editable?: boolean;
+  deletable?: boolean;
   viewable?: boolean;
   actions?: readonly CrudAction[];
   primaryKey?: string;
@@ -62,6 +63,7 @@ export function DataTable({
   params,
   selectable,
   editable,
+  deletable,
   viewable,
   actions,
   primaryKey,
@@ -76,9 +78,7 @@ export function DataTable({
   const rowActions = actions ?? [];
   const columns = fields.filter((f) => !f.hideInTable);
   const showActions =
-    Boolean(editable) ||
-    Boolean(viewable) ||
-    Boolean(softDelete) ||
+    Boolean(editable || deletable || viewable || (softDelete && restorable)) ||
     rowActions.length > 0;
   const extra = (selectable ? 1 : 0) + (showActions ? 1 : 0);
   const cellClass = (field: PanelField) =>
@@ -86,34 +86,19 @@ export function DataTable({
       isNumericField(field) ? "text-right tabular-nums" : ""
     }`;
   const tableAttrs = {
+    "data-needs-fields": !rows.length && !fields.length ? true : undefined,
     "data-selectable": selectable ? true : undefined,
     "data-editable": editable ? true : undefined,
+    "data-deletable": deletable ? true : undefined,
     "data-viewable": viewable ? true : undefined,
     "data-soft-delete": softDelete ? true : undefined,
     "data-restorable": restorable ? true : undefined,
     "data-deleted-at": deletedAt,
-    "data-rack-fields": JSON.stringify(fields),
+    "data-rack-fields": JSON.stringify(fields.filter((f) => !f.hideInTable || !f.hideInForm)),
     "data-rack-actions": rowActions.length > 0 ? JSON.stringify(rowActions) : undefined,
     "data-pk": pk,
   } as const;
 
-  if (rows.length === 0)
-    return (
-      <div className="border-border bg-table overflow-x-auto rounded-lg border">
-        <table className="w-full border-collapse text-left text-sm" {...tableAttrs}>
-          <tbody data-panel-rows>
-            <tr>
-              <td
-                colSpan={columns.length + extra || 1}
-                className="text-text-muted px-4 py-10 text-center"
-              >
-                No records found.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    );
   return (
     <div className="border-border bg-table overflow-x-auto rounded-lg border">
       <table className="w-full border-collapse text-left text-sm" {...tableAttrs}>
@@ -172,6 +157,16 @@ export function DataTable({
           </tr>
         </thead>
         <tbody data-panel-rows>
+          {rows.length === 0 ? (
+            <tr>
+              <td
+                colSpan={columns.length + extra || 1}
+                className="text-text-muted px-4 py-10 text-center"
+              >
+                No records found.
+              </td>
+            </tr>
+          ) : null}
           {rows.map((row, i) => {
             const id = String(row[pk] ?? "");
             const deleted = Boolean(softDelete && row[deletedAt] != null);
@@ -234,22 +229,22 @@ export function DataTable({
                           </button>
                         ) : null}
                         {editable ? (
-                          <>
-                            <button
-                              type="button"
-                              data-edit-id={id}
-                              className="text-link hover:text-link-hover ml-3 px-1 text-sm font-medium hover:underline"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              data-delete-id={id}
-                              className="text-destructive ml-3 px-1 text-sm font-medium hover:underline"
-                            >
-                              Delete
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            data-edit-id={id}
+                            className="text-link hover:text-link-hover ml-3 px-1 text-sm font-medium hover:underline"
+                          >
+                            Edit
+                          </button>
+                        ) : null}
+                        {deletable ? (
+                          <button
+                            type="button"
+                            data-delete-id={id}
+                            className="text-destructive ml-3 px-1 text-sm font-medium hover:underline"
+                          >
+                            Delete
+                          </button>
                         ) : null}
                         {rowActions.map((action, a) => (
                           <RowAction key={a} action={action} id={id} />

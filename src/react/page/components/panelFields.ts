@@ -1,4 +1,5 @@
 import type { Cell } from "../../../rack/json.ts";
+import { panelFieldConfig } from "../../../rack/page.ts";
 import type { FieldDescriptor, FieldKind } from "../../../rack/adapters/index.ts";
 import type {
   CrudFieldConfig,
@@ -59,10 +60,11 @@ export async function buildPanelFields(input: {
   columns: string[];
   config?: Partial<Record<string, CrudFieldConfig>>;
   hiddenFields?: readonly string[];
+  filterable?: readonly string[];
   primaryKey: string;
   deletedAtField: string;
 }): Promise<PanelField[]> {
-  const config = input.config ?? {};
+  const config = panelFieldConfig(input.config, input.hiddenFields, input.filterable) ?? {};
   const hidden = new Set(input.hiddenFields ?? []);
   const base = input.fields?.length
     ? input.fields

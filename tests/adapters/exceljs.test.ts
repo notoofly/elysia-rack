@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ExcelJS from "exceljs";
@@ -49,6 +49,29 @@ afterEach(async () => {
 });
 
 describe("exceljsAdapter", () => {
+  it("preserves a private workbook mode after atomic persistence", async () => {
+    await chmod(file, 0o600);
+    await exceljsAdapter.update(model(), "1", { name: "Private" }, { primaryKey: "id" });
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+  });
+  it("does not shift existing data when the primary key header is missing", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Products");
+    sheet.addRow(["name", "price"]);
+    sheet.addRow(["Existing", 123]);
+    const m = { exceljs: { workbook, worksheet: "Products" } } as Rack.CrudModel;
+    await expect(exceljsAdapter.create(m, { name: "New" }, { primaryKey: "id" })).rejects.toMatchObject({ code: "MISSING_PRIMARY_KEY" });
+    expect(sheet.getRow(1).values).toEqual([, "name", "price"]);
+    expect(sheet.getRow(2).values).toEqual([, "Existing", 123]);
+  });
+  it("rejects gaps in header rows instead of shifting column data", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Products");
+    sheet.addRow(["id", null, "name"]);
+    sheet.addRow([1, "secret", "Visible"]);
+    const m = { exceljs: { workbook, worksheet: "Products" } } as Rack.CrudModel;
+    await expect(exceljsAdapter.list(m, baseQuery(), { primaryKey: "id" })).rejects.toMatchObject({ code: "INVALID_HEADER" });
+  });
   it("describes headers and infers types", async () => {
     const fields = await exceljsAdapter.describe(model());
     expect(fields.find((f) => f.name === "id")).toMatchObject({ kind: "integer", primary: true });
@@ -142,8 +165,10 @@ describe("exceljsAdapter", () => {
 
   it("supports soft delete and restore semantics", async () => {
     const opts = { primaryKey: "id", softDelete: true, deletedAtField: "deletedAt" };
-    await exceljsAdapter.remove(model(), "1", opts);
+    const removed = await exceljsAdapter.remove(model(), "1", opts);
     expect(await exceljsAdapter.detail(model(), "1", opts)).toBeNull();
+    expect(await exceljsAdapter.remove(model(), "1", opts)).toBeNull();
+    expect((await exceljsAdapter.detail(model(), "1", { primaryKey: "id" }))?.deletedAt).toBe(removed?.deletedAt);
     const restored = await exceljsAdapter.update(model(), "1", { deletedAt: null }, opts);
     expect(restored).toMatchObject({ id: 1, name: "Phone" });
   });
@@ -189,6 +214,38 @@ describe("exceljsAdapter", () => {
     await expect(
       exceljsAdapter.list({ exceljs: { file: dupFile, worksheet: "Products", primaryKey: "id" } } as Rack.CrudModel, baseQuery(), { primaryKey: "id" }),
     ).rejects.toMatchObject({ code: "DUPLICATE_PRIMARY_KEY" });
+  }, 15000);
+
+  it("persists structured values as literal cell text", async () => {
+    const opts = { primaryKey: "id" };
+    const updated = { formula: "1+1" };
+    const created = { hyperlink: "https://example.invalid/", text: "Example" };
+    const replaced = [{ name: "Example" }];
+    await exceljsAdapter.update(model(), "1", { meta: updated }, opts);
+    await exceljsAdapter.create(model(), { name: "Fourth", meta: created }, opts);
+    await exceljsAdapter.replace(model(), "2", { name: "Second", meta: replaced }, opts);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(file);
+    const sheet = wb.getWorksheet("Products")!;
+    for (const [address, meta] of [["F2", updated], ["F3", replaced], ["F5", created]] as const) {
+      const cell = sheet.getCell(address);
+      expect(cell.type).toBe(ExcelJS.ValueType.String);
+      expect(cell.value).toBe(JSON.stringify(meta));
+    }
+  });
+
+  it("can create and address further rows after exhausting safe integer IDs", async () => {
+    const opts = { primaryKey: "id" };
+    await exceljsAdapter.create(model(), { id: Number.MAX_SAFE_INTEGER, name: "Last" }, opts);
+    const ids = new Set<string>();
+    for (const name of ["Next", "Another"]) {
+      const row = await exceljsAdapter.create(model(), { name }, opts);
+      const id = String(row?.id);
+      expect(id).toStartWith("row_");
+      ids.add(id);
+      expect(await exceljsAdapter.detail(model(), id, opts)).toMatchObject({ id, name });
+    }
+    expect(ids.size).toBe(2);
   });
 
   it("serializes concurrent writes", async () => {
@@ -199,5 +256,41 @@ describe("exceljsAdapter", () => {
     ]);
     const listed = await exceljsAdapter.list(m, baseQuery(), { primaryKey: "id" });
     expect(listed.total).toBe(5);
+  });
+
+  it("serializes writes from distinct configurations for the same file", async () => {
+    const [a, b] = await Promise.all([
+      exceljsAdapter.create(model(), { name: "First" }, { primaryKey: "id" }),
+      exceljsAdapter.create(model(), { name: "Second" }, { primaryKey: "id" }),
+    ]);
+    expect([a?.id, b?.id].sort()).toEqual([4, 5]);
+    const result = await exceljsAdapter.list(model(), baseQuery(), { primaryKey: "id" });
+    expect(result.total).toBe(5);
+  });
+
+  it("serializes a shared workbook even when output files differ", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Products");
+    sheet.addRow(["id", "name"]);
+    sheet.addRow([1, "Initial"]);
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const original = workbook.xlsx.writeBuffer.bind(workbook.xlsx);
+    let writes = 0;
+    workbook.xlsx.writeBuffer = async (...args) => {
+      if (++writes === 1) { entered(); await gate; }
+      return original(...args);
+    };
+    const first = exceljsAdapter.create(model({ workbook, file: join(dir, "one.xlsx") }), { name: "A" }, { primaryKey: "id" });
+    await started;
+    const second = exceljsAdapter.create(model({ workbook, file: join(dir, "two.xlsx") }), { name: "B" }, { primaryKey: "id" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const rowsWhileBlocked = sheet.rowCount;
+    release();
+    await Promise.all([first, second]);
+    expect(rowsWhileBlocked).toBe(3);
+    expect(sheet.rowCount).toBe(4);
   });
 });

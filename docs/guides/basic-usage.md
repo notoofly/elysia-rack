@@ -132,7 +132,7 @@ Available actions:
 | Field and value plus `Apply` | Sends one partial update to each selected record |
 | `Clear` | Clears the current selection |
 
-Bulk updates send the value as a string. Use the normal edit dialog when the field needs a specific type or complex value.
+Bulk updates convert the entered value using the field metadata and send one PATCH per selected record. Use the edit dialog when a record needs several changes.
 
 ## Use the dashboard
 
@@ -236,9 +236,11 @@ A list response also includes `via`, `query`, and `total`. `total` is the number
 | `200` | List, detail, replace, update, or delete succeeded |
 | `201` | Create succeeded |
 | `400` | Create was sent without the required idempotency key |
-| `403` | Authorization denied the request |
+| `403` | Authorization failed, the configured caller scope was unavailable, or the request wrote a reserved deletion field |
 | `404` | The route is disabled, or the record or ID was not found |
+| `409` | An unscoped POST reused a key that is pending or still within its TTL |
 | `422` | Validation failed |
+| `503` | The idempotency store has no free slot for a new key. No row was inserted |
 
 ## Common mistakes
 

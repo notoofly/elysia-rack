@@ -82,6 +82,12 @@ To remove the handling entirely, set `enabled: false`.
 
 **Verification:** the same request returns `201`.
 
+## Create returns 409 or 503
+
+An unscoped key that is already in use returns `409`. Check whether the original create succeeded before submitting a new key. To let callers retry and receive their own response, set `idempotency.scope` using a verified identity.
+
+If the memory store returns `503` for a new key, the insert has not started. Retry with the same key when a slot becomes available. You can set the overall and per-scope limits with `createMemoryIdempotencyStore(maxEntries, maxEntriesPerScope)` or use a durable store.
+
 ## A filter is ignored
 
 **Problem:** a query parameter does not change the results.
@@ -108,21 +114,11 @@ query: {
 
 **Verification:** send a list request with `?search=keyboard`. The response `query.search` should contain the value and the configured field list.
 
-## Search fails on SQLite
+## Drizzle search behavior by database
 
-**Problem:** a list request with `search` returns a database error such as `near "ilike": syntax error` when using the Drizzle adapter with SQLite.
+The Drizzle adapter uses `ILIKE` on PostgreSQL and `LIKE` on SQLite and MySQL. Configure `query.searchable` with the fields that should be included.
 
-**Possible cause:** this behavior was reproduced during preparation of this documentation. The Drizzle adapter emits the PostgreSQL `ILIKE` operator, which SQLite does not support.
-
-**Solution:**
-
-1. Omit `query.searchable` on SQLite resources.
-2. Use filters for simple matching.
-3. Use a database that supports `ILIKE`, such as PostgreSQL, when full text search is required.
-
-The panel hides the search box when `searchable` is empty, so users are not offered a broken control.
-
-**Verification:** list requests without `search` succeed, and the panel no longer shows the search field.
+If a search request fails, confirm that the selected database supports its SQL operator and that the searchable columns exist. The panel hides the search box when `searchable` is empty.
 
 ## An item route returns 404 for an existing row
 
@@ -238,9 +234,9 @@ The panel hides the search box when `searchable` is empty, so users are not offe
 
 **Possible cause:** each instance uses its own default in-memory store.
 
-**Solution:** configure `idempotency.store` with a shared backend such as Redis or a database table, and use the same store and TTL on every instance.
+**Solution:** configure a shared backend to replay completed responses across instances. Simultaneous creates still require additional atomic coordination around the create; the store get/set contract alone cannot prevent that race.
 
-**Verification:** send the same create request twice through different instances. The second response should include `Idempotent-Replayed: true`, and the database should contain one record.
+**Verification:** test sequential replay and concurrent requests through different instances. Verify the database contains one record when your additional coordination is enabled.
 
 ## The package fails to import or reports a peer dependency error
 

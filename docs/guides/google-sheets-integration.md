@@ -135,10 +135,16 @@ The adapter uses batch reads/writes where applicable and avoids per-cell request
 
 ## Concurrency
 
-- Writes are serialized per model config in-process.
-- External spreadsheet edits can still race; destructive operations resolve by primary key at execution time.
+- Writes are serialized in-process per spreadsheet ID and worksheet, including across separate model configurations.
+- Separate processes and external editors do not share this lock; a row can move or change between reading it and writing it.
+- The adapter resolves a primary key to a row number before the API write. Another process or editor can shift that row before the write and cause an update or delete to target a different record.
+- For rows protected by per-record authorization, give one writer exclusive control of the worksheet. Use a transactional database if independent processes or editors must write at the same time.
 - Do not assume row numbers are stable.
 - Google Sheets is not a transactional database; no multi-row ACID guarantees.
+
+Header cells must be contiguous; an empty column between named headers is rejected to avoid shifting values to the wrong fields. An explicit `null` update clears a cell.
+
+When the next numeric ID would exceed the safe integer range, automatic IDs use a `row_` string.
 
 ## Errors
 

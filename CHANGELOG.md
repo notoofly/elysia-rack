@@ -1,3 +1,73 @@
+## [0.8.6] — Unreleased
+
+### TODO
+
+- Complete the comprehensive authorization and source audit, including the remaining cross-unit, history, dependency, and parser reviews; record and independently verify the results.
+- Run the security and release validation suite in an isolated container or VM against the final source state.
+- Verify external provider integrations and deployment-dependent behavior, including Google Sheets, server authorization policies, and multi-instance idempotency stores.
+
+## [0.8.5] — 2026-12-27
+
+### Authorization and security
+
+- Reserve the configured soft-delete timestamp for DELETE across all four providers. POST, PUT and PATCH can no longer set a deletion timestamp.
+- Allow restore only through an authorized PATCH containing the deletion field alone set to `null`. PUT cannot restore a deleted row.
+- Skip relation loaders and omit relation options from HTML and response metadata for fields hidden in both the table and forms, unless explicitly used as filters.
+- Require a server-granted delete permission in the authorization example and deny unlisted operations, including PUT.
+- Reject malformed object, non-finite, fractional, and unsafe list pagination values before they reach database or spreadsheet adapters; invalid pages fall back to page 1 and invalid limits to 1.
+- Authorization callbacks now allow access only when they return the boolean `true`.
+- Align the README and guides with callback return types, restore permissions, adapter search and write behavior, and panel bulk updates.
+- Reject ambiguous numeric IDs in Prisma and numeric Drizzle routes; spreadsheet IDs are matched by their exact string representation.
+- Add regression tests for per-object authorization, concurrent requests, and permission revocation.
+
+### Idempotency
+
+- Await `idempotency.scope` so hosts can resolve a verified session asynchronously; keep separate replay namespaces for tenant and principal identities.
+- Allow a new reservation for an expired key even when the store is called directly without a preceding lookup. Verify unscoped duplicates during a pending insert and reuse after expiry.
+- Limit live and pending keys per verified caller scope in the default memory store. The default is 100 scoped keys per resource and can be set with the second `createMemoryIdempotencyStore` argument.
+- Enforce a hard limit of 1,000 pending and live keys by default in the memory store. A full store returns 503 before insertion and keeps existing records until expiry. Set a different limit with `createMemoryIdempotencyStore(maxEntries)`.
+- Accept the first unscoped create and store only a conflict marker. Reusing its key during processing or within the TTL returns 409 without the original response, including for records from earlier versions.
+- Coordinate requests with the same key before asynchronous store lookup within a rack instance.
+- Add regression tests for concurrent lookups, authorization before replay, caller isolation, and retry after a store lookup fails.
+
+### Adapters
+
+- Preserve a private ExcelJS workbook's file mode when replacing it after a write; temporary files start with owner-only access.
+- Treat non-finite numeric IDs, fractional Drizzle integer IDs, and IDs outside the PostgreSQL integer column range as missing before querying.
+- Return 200 without row data for successful PUT, PATCH and DELETE requests with `returning: false`. Missing rows still return 404.
+- Generate a text ID when the next spreadsheet ID would exceed the safe integer range, allowing later inserts to continue.
+- Store structured JSON values as literal text in ExcelJS cells so request data cannot create formulas or hyperlinks.
+- Verify literal cell types after reopening ExcelJS files and look up successive generated IDs beyond the numeric limit in both spreadsheet adapters.
+- Return not found when deleting a row that was already soft-deleted, preserving its original deletion timestamp across Drizzle, Prisma, ExcelJS, and Google Sheets.
+- Restrict ordinary Prisma updates and replacements to live rows when soft delete is enabled, while retaining explicit restore.
+- Serialize spreadsheet writes to the same resource within one process, including across separate configurations.
+- Clear Google Sheets cells correctly for null updates and soft-delete restores.
+- Correct the Google Sheets concurrency guide. Cross-process or external row shifts can redirect a write; deployments with per-row authorization require exclusive worksheet ownership.
+- Reject gaps in spreadsheet headers and prevent Excel creates from shifting existing data when the primary-key header is missing.
+
+### Panel
+
+- Use the list route's pagination limits and aliases on the initial page. Display an empty range on out-of-bounds pages and recognize `includeDeleted=1` on both initial and refreshed views.
+- Keep column headers on empty tables so the first live results display correctly. When the schema is unknown, let the server infer the fields from those results.
+- Preserve literal row IDs, cell text, action labels, and confirmations on refresh. Text containing `&`, `<`, or quotes now matches the original record.
+- Show row delete independently of edit after initial rendering and live refresh. Edit needs detail and PATCH, while bulk updates and restore only need PATCH.
+- Add an optional `bun run test:browser` panel check using a local Firefox installation and a temporary browser profile.
+
+### Configuration
+
+- Accept `rack({ path, model, ...options })` so developers can export and reuse a complete resource configuration object. The existing two-argument call remains supported.
+
+### Build
+
+- Fail the client build when either browser bundle or the HTML template is missing, so incomplete assets cannot silently pass the build.
+
+### Upgrade notes
+
+- Configure `idempotency.scope` with a stable, server-verified caller ID to replay a stored 201. Without it, callers share a key namespace and duplicates receive 409.
+- Authorization callbacks returning truthy non-boolean values now deny access.
+- Numeric aliases such as `01`, `+1`, and `1e0` no longer resolve to numeric IDs. Prisma also rejects ambiguous numeric-looking text IDs because the adapter cannot determine the primary-key type.
+- Cross-instance idempotency and authorization tied to mutable ownership require atomic coordination in the application data layer. Spreadsheet write locks do not cover other processes or external editors.
+
 ## [0.8.0] — 2026-12-25
 
 ### Authorization and security

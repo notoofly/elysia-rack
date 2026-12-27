@@ -114,16 +114,19 @@ Record identity is the primary key column, never row position.
 
 ## Persistence and concurrency
 
-- Writes are serialized per workbook/config instance in-process.
+- Writes are serialized in-process by resolved file path when persisting, or by workbook identity for in-memory workbooks. Distinct path aliases (including symlinks) are not coordinated.
+- Do not supply separate in-memory workbook objects for the same file: each can contain a stale snapshot even though writes are serialized.
 - When persisting to file, the adapter writes a temp file and renames it over the target.
 - ExcelJS is not a transactional database. There is no multi-process file lock.
 - Avoid multiple processes writing the same `.xlsx` file concurrently.
 
 ## Limitations
 
+- Header cells must be contiguous; an empty column between named headers is rejected to avoid shifting values to the wrong fields.
 - Query filtering/sorting/pagination run in memory after reading worksheet rows.
 - Large workbooks can be slow and memory-heavy.
-- Formula cells are read by result when available; writing formulas is not part of CRUD.
+- Formula cells are read by result when available. CRUD writes JSON objects and arrays as literal JSON text, including objects with formula or hyperlink properties. Reads return the stored text.
+- When the next numeric ID would exceed the safe integer range, automatic IDs use a `row_` string.
 - Rich text and hyperlinks are reduced to text values.
 - No SQL joins/transactions.
 

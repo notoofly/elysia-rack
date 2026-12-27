@@ -67,6 +67,17 @@ function detailOf(app: App, method: string, path: string): any {
 }
 
 describe("rack data routes", () => {
+  it("accepts a reusable single-object rack configuration", async () => {
+    const config = {
+      path: "/configured",
+      model: drizzle(),
+      authorization: { default: true },
+    } satisfies Rack.RackOptions & { path: string };
+    const app = new Elysia().use(rack(config));
+    const result = await call(app as App, "QUERY", "/configured/data");
+    expect(result.status).toBe(200);
+    expect(result.json.operation).toBe("list");
+  });
   const cases = [
     { method: "QUERY", path: "/items/data", op: "list", status: 200 },
     { method: "POST", path: "/items", op: "create", status: 201 },
@@ -160,6 +171,21 @@ describe("rack data routes", () => {
 });
 
 describe("rack panel page", () => {
+  it("omits hidden relation options from panel, navigation and data metadata", async () => {
+    const relation = { options: [{ value: 1, label: "Private relation" }] };
+    const app = mount("/descriptors", {
+      model: drizzle(),
+      metadata: { hiddenFields: ["price"], fields: { price: { relation } } },
+    });
+    const panel = await call(app, "GET", "/descriptors");
+    expect(panel.status).toBe(200);
+    expect(JSON.stringify(panel.json.props)).not.toContain("Private relation");
+    const list = await call(app, "QUERY", "/descriptors/data");
+    expect(list.status).toBe(200);
+    expect(list.json.metadata.fields.price).not.toHaveProperty("relation");
+    expect(relation.options[0]?.label).toBe("Private relation");
+  });
+
   it("GET / returns a panel page descriptor, not data", async () => {
     const app = mount("/items", {
       model: drizzle(),
@@ -223,6 +249,98 @@ describe("rack panel page", () => {
 });
 
 describe("rack authorization", () => {
+  it("enforces per-object rules for every item operation", async () => {
+    const rule: Rack.CrudAuthorizationRule = ({ id, request }) =>
+      id === request.headers.get("x-test-owned-id");
+    const app = mount("/owned", {
+      model: drizzle(),
+      authorization: { detail: rule, replace: rule, update: rule, delete: rule },
+    });
+    for (const [method, path] of [
+      ["QUERY", "/owned/data/1"],
+      ["PUT", "/owned/1"],
+      ["PATCH", "/owned/1"],
+      ["DELETE", "/owned/1"],
+    ] as const) {
+      expect((await call(app, method, path, { name: "unauthorized" }, { "x-test-owned-id": "2" })).status).toBe(403);
+    }
+    const own = await call(app, "QUERY", "/owned/data/1", undefined, { "x-test-owned-id": "1" });
+    expect(own.status).toBe(200);
+    expect(own.json.data.name).not.toBe("unauthorized");
+  });
+
+  it("does not resolve an authorized numeric alias to another object", async () => {
+    const app = mount("/aliases", {
+      model: drizzle(),
+      authorization: { default: ({ id }) => id === "01" },
+    });
+    for (const [method, path] of [
+      ["QUERY", "/aliases/data/01"], ["PUT", "/aliases/01"],
+      ["PATCH", "/aliases/01"], ["DELETE", "/aliases/01"],
+    ] as const) {
+      expect((await call(app, method, path, { name: "wrong-object" })).status).toBe(404);
+    }
+  });
+
+  it("keeps concurrent asynchronous authorization contexts isolated", async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const app = mount("/concurrent-auth", {
+      model: drizzle(),
+      authorization: { detail: async ({ id, request }) => {
+        if (request.headers.get("x-test-user") === "slow") { entered(); await gate; }
+        return id === request.headers.get("x-test-owned-id");
+      } },
+    });
+    const slow = call(app, "QUERY", "/concurrent-auth/data/1", undefined, {
+      "x-test-user": "slow", "x-test-owned-id": "2",
+    });
+    await started;
+    const fast = await call(app, "QUERY", "/concurrent-auth/data/1", undefined, {
+      "x-test-user": "fast", "x-test-owned-id": "1",
+    });
+    release();
+    expect(fast.status).toBe(200);
+    expect((await slow).status).toBe(403);
+  });
+
+  it("denies a request when permission is revoked while its check is pending", async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    let granted = true;
+    const app = mount("/revocation", {
+      model: drizzle(),
+      authorization: { update: async () => { entered(); await gate; return granted; } },
+    });
+    const pending = call(app, "PATCH", "/revocation/1", { name: "forbidden" });
+    await started;
+    granted = false;
+    release();
+    expect((await pending).status).toBe(403);
+    const result = await call(app, "QUERY", "/revocation/data/1");
+    expect(result.status).toBe(200);
+    expect(result.json.data.name).not.toBe("forbidden");
+  });
+  it("denies every entry point when the default policy denies access", async () => {
+    const app = mount("/locked-all", { model: drizzle(), authorization: { default: false } });
+    for (const [method, path, operation] of [
+      ["GET", "/locked-all", "list"],
+      ["QUERY", "/locked-all/data", "list"],
+      ["QUERY", "/locked-all/data/1", "detail"],
+      ["POST", "/locked-all", "create"],
+      ["PUT", "/locked-all/1", "replace"],
+      ["PATCH", "/locked-all/1", "update"],
+      ["DELETE", "/locked-all/1", "delete"],
+    ] as const) {
+      const result = await call(app, method, path, { name: "blocked" }, { "Idempotency-Key": "key" });
+      expect(result.status).toBe(403);
+      expect(result.json).toEqual({ error: "Forbidden", operation });
+    }
+  });
   it("uses the default rule on data and panel routes, with explicit operation overrides", async () => {
     const app = mount("/limited", {
       model: drizzle(),
@@ -320,6 +438,16 @@ describe("rack authorization", () => {
     expect((await call(app, "DELETE", "/fn/1")).status).toBe(403);
   });
 
+  it("denies malformed truthy results from authorization callbacks", async () => {
+    for (const value of ["false", 1, {}, []]) {
+      const app = mount("/invalid-rule", {
+        model: drizzle(),
+        authorization: { list: (() => value) as unknown as Rack.CrudAuthorizationRule },
+      });
+      expect((await call(app, "QUERY", "/invalid-rule/data")).status).toBe(403);
+    }
+  });
+
   it("passes operation, id, resource and request to function rules", async () => {
     let seen: any = null;
     const model = drizzle();
@@ -347,6 +475,28 @@ describe("rack authorization", () => {
     const { status, json } = await call(app, "QUERY", "/dev/data");
     expect(status).toBe(403);
     expect(json.requiredPermission).toBe("products.view");
+  });
+
+  it("requires the documented delete grant, protects record 1, and denies unlisted PUT", async () => {
+    const options: Rack.RackOptions = {
+      model: drizzle(),
+      authorization: {
+        default: false,
+        list: "products.view",
+        detail: "products.view",
+        create: "products.create",
+        update: "products.update",
+        delete: ({ permissions, id }) =>
+          permissions?.includes("products.delete") === true && id !== "1",
+      },
+    };
+    const path = "/catalog/products";
+    const buyer = mount(path, options, (app) => app.decorate("permissions", ["products.view"]));
+    expect((await call(buyer, "DELETE", path + "/2")).status).toBe(403);
+    expect((await call(buyer, "PUT", path + "/2", { name: "Changed" })).status).toBe(403);
+    const admin = mount(path, options, (app) => app.decorate("permissions", ["products.delete"]));
+    expect((await call(admin, "DELETE", path + "/1")).status).toBe(403);
+    expect((await call(admin, "DELETE", path + "/2")).status).toBe(200);
   });
 
   it("ignores the caller-controlled x-permissions header", async () => {
@@ -453,6 +603,17 @@ describe("rack query parsing", () => {
     expect(await list("?limit=abc")).toMatchObject({ limit: 1 });
     expect(await list("?page=3")).toMatchObject({ page: 3 });
     expect(await list("?page=xyz")).toMatchObject({ page: 1 });
+    expect(await list("?page=Infinity")).toMatchObject({ page: 1 });
+    expect(await list("?page=1.5&limit=2.5")).toMatchObject({ page: 1, limit: 1 });
+    expect(await list("?page=9007199254740992")).toMatchObject({ page: 1 });
+    expect(await list("?page=9007199254740991&limit=50")).toMatchObject({ page: 1, limit: 50 });
+    expect(await list("?limit=Infinity")).toMatchObject({ limit: 1 });
+    const malformed = await call(mount("/query-input", { model: drizzle(), query }), "QUERY", "/query-input/data", {
+      page: { toString: null },
+      limit: { toString: null },
+    });
+    expect(malformed.status).toBe(200);
+    expect(malformed.json.query).toMatchObject({ page: 1, limit: 1 });
   });
 
   it("echoes search with searchable fields", async () => {
@@ -629,6 +790,19 @@ describe("rack mutations and settings", () => {
       )
     ).json;
     expect("data" in created).toBe(false);
+    for (const method of ["PUT", "PATCH"]) {
+      for (const body of [{ name: method }, {}]) {
+        const result = await call(app, method, "/nr/1", body);
+        expect(result.status).toBe(200);
+        expect(result.json).not.toHaveProperty("data");
+      }
+      expect((await call(app, "QUERY", "/nr/data/1")).json.data.name).toBe(method);
+      expect((await call(app, method, "/nr/999", {})).status).toBe(404);
+    }
+    const deleted = await call(app, "DELETE", "/nr/1");
+    expect(deleted.status).toBe(200);
+    expect(deleted.json).not.toHaveProperty("data");
+    expect((await call(app, "DELETE", "/nr/1")).status).toBe(404);
   });
 
   it("soft-deletes and hides rows when enabled", async () => {
@@ -641,6 +815,62 @@ describe("rack mutations and settings", () => {
     expect(deleted.data.deletedAt).toBeDefined();
     expect((await call(app, "QUERY", "/sd/data")).json.total).toBe(2);
     expect((await call(app, "QUERY", "/sd/data/1")).status).toBe(404);
+  });
+
+  it("reserves the soft-delete marker for DELETE and a restore-only PATCH", async () => {
+    const app = mount("/protected", {
+      model: drizzle(),
+      settings: { softDelete: true },
+      authorization: { delete: false, create: true, replace: true, update: true },
+      idempotency: { enabled: false },
+    });
+    const marker = { deletedAt: "2026-01-01T00:00:00Z", name: "Changed" };
+    expect((await call(app, "POST", "/protected", marker)).status).toBe(403);
+    for (const method of ["PUT", "PATCH"]) {
+      expect((await call(app, method, "/protected/1", marker)).status).toBe(403);
+    }
+    expect((await call(app, "DELETE", "/protected/1")).status).toBe(403);
+    expect((await call(app, "QUERY", "/protected/data")).json.total).toBe(3);
+    expect((await call(app, "QUERY", "/protected/data/1")).json.data.name).toBe("Phone");
+  });
+
+  it("prevents restore via replace and requires the update grant on PATCH", async () => {
+    let mayRestore = false;
+    const app = mount("/restore", {
+      model: drizzle(),
+      settings: { softDelete: true },
+      authorization: { replace: true, update: () => mayRestore },
+    });
+    expect((await call(app, "DELETE", "/restore/1")).status).toBe(200);
+    const body = { deletedAt: null };
+    for (const method of ["PUT", "PATCH"]) {
+      expect((await call(app, method, "/restore/1", body)).status).toBe(403);
+    }
+    mayRestore = true;
+    expect((await call(app, "PATCH", "/restore/1", { ...body, name: "Changed" })).status).toBe(403);
+    expect((await call(app, "QUERY", "/restore/data/1")).status).toBe(404);
+    const restored = await call(app, "PATCH", "/restore/1", body);
+    expect(restored.status).toBe(200);
+    expect(restored.json.data).toMatchObject({ name: "Phone", deletedAt: null });
+  });
+
+  it("checks the configured deletion field before calling any provider", async () => {
+    const models: Rack.CrudModel[] = [
+      drizzle(),
+      { prisma: { client: {}, model: {} } },
+      { exceljs: { workbook: {}, worksheet: "Items" } },
+      { googleSheets: { auth: {}, spreadsheetId: "local", worksheet: "Items" } },
+    ];
+    for (const model of models) {
+      const app = mount("/custom", {
+        model,
+        settings: { softDelete: true, deletedAtField: "removedAt" },
+        idempotency: { enabled: false },
+      });
+      expect((await call(app, "PUT", "/custom/1", { removedAt: null })).status).toBe(403);
+      expect((await call(app, "PATCH", "/custom/1", { removedAt: { set: "value" } })).status).toBe(403);
+      expect((await call(app, "POST", "/custom", { removedAt: "value" })).status).toBe(403);
+    }
   });
 
   it("enforces validation schemas with 422", async () => {

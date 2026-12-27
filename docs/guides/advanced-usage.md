@@ -122,13 +122,13 @@ For trusted server-side inspection, `getRackTree()` and `getAuthorizedRackTree(c
 | Behavior | Drizzle | Prisma |
 |---|---|---|
 | Panel form fields | Built from table columns | Built from existing row columns, or raw JSON for an empty table |
-| Search | SQL `ILIKE`, which may fail on SQLite | `contains` with insensitive mode |
-| Unknown or malformed item ID | `404` for integer columns | Coerced to a number when possible |
+| Search | `ILIKE` on PostgreSQL; `LIKE` on SQLite and MySQL | `contains` with insensitive mode |
+| Unknown or malformed item ID | Invalid numeric IDs return `404` | Ambiguous numeric-looking IDs return `404`; other IDs are coerced when possible |
 | Missing row | `404` | `404`, including Prisma `P2025` delete errors |
 | Empty replace or update body | Returns the existing row without writing | Passed to Prisma |
 | Soft delete | Updates the configured timestamp column | Updates the configured timestamp column |
 
-If you need reliable search across SQLite, use filtering instead or switch to a database that supports `ILIKE`, such as PostgreSQL.
+For Drizzle, search uses `LIKE` on SQLite and MySQL and `ILIKE` on PostgreSQL.
 
 ## Production deployment checklist
 
@@ -150,7 +150,7 @@ The default store is per process and in memory. With two or more instances, a cl
 
 Use `idempotency.store` with a shared backend and the same TTL on every instance. See [Make idempotency optional](common-workflows.md) for the store contract.
 
-Keys are also shared across callers by default. When several principals or tenants use the same rack instance, set `idempotency.scope` so keys are namespaced per caller and one caller cannot replay another's stored response.
+Without a caller scope, a duplicate key returns `409`. Set `idempotency.scope` to a stable, server-verified identity to enable replay. Include the tenant and principal when user IDs are local to a tenant.
 
 ### Register resources during startup
 
@@ -209,7 +209,7 @@ The panel also stores a dark or light preference in the browser and otherwise fo
 5. Restart the application.
 6. Open the panel and dashboard, then verify a list, create, update, and delete operation.
 
-The package is at version `0.8.0`. Configuration names may change between releases, so review the [Configuration reference](../configuration/configuration-reference.md) after an upgrade.
+The package is at version `0.8.5`. Configuration names may change between releases, so review the [Configuration reference](../configuration/configuration-reference.md) after an upgrade.
 
 ## Verify a deployment
 
@@ -221,7 +221,8 @@ Use these checks after deploying:
 | List API works | `curl -X QUERY https://your-host/catalog/products/data` | `200` and JSON |
 | Create requires a key | Send `POST` without a key | `400` |
 | Create works with a key | Send `POST` with `Idempotency-Key` | `201` |
-| Replay works | Repeat the same request | `201` with `Idempotent-Replayed: true` |
+| Duplicate key without scope | Repeat the same request | `409` without the original response |
+| Scoped replay works | Repeat the request as the same verified caller | `201` with `Idempotent-Replayed: true` |
 | Panel assets load | Request `/__rack/panel.css` | `200` and `text/css` |
 | Authorization denies | Request with a denied rule | `403` |
 

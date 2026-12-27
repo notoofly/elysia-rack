@@ -133,10 +133,6 @@ export function describeHeaders(
 
 function idEquals(a: Cell | undefined, b: string): boolean {
   if (a === null || a === undefined) return false;
-  if (typeof a === "number") {
-    const n = Number(b);
-    return !Number.isNaN(n) && a === n;
-  }
   return String(a) === b;
 }
 
@@ -151,17 +147,13 @@ export function ensurePrimaryKey(
   create: boolean,
 ): string[] {
   if (headers.includes(primaryKey)) return headers;
-  if (!create) {
+  if (!create || rows.length > 0) {
     throw spreadsheetError(
       "MISSING_PRIMARY_KEY",
       `Primary key column "${primaryKey}" was not found in spreadsheet headers`,
     );
   }
-  const next = [primaryKey, ...headers];
-  for (let i = 0; i < rows.length; i++) {
-    if (rows[i]![primaryKey] === undefined) rows[i]![primaryKey] = i + 1;
-  }
-  return next;
+  return [primaryKey, ...headers];
 }
 
 export function assertUniquePrimaryKeys(rows: RowData[], primaryKey: string): void {
@@ -196,7 +188,7 @@ export function nextPrimaryKey(rows: RowData[], primaryKey: string): number | st
     }
     numeric = false;
   }
-  if (!seen || numeric) return max + 1;
+  if (!seen || (numeric && Number.isSafeInteger(max + 1))) return max + 1;
   return `row_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 

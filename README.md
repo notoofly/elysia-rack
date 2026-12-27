@@ -73,7 +73,18 @@ All operations default to `true`. Turn any off with `operations: { create: false
 
 ## Configuration
 
-`rack(path, options)` accepts:
+`rack(path, options)` and `rack({ path, ...options })` accept the same configuration. The single-object form is convenient when a resource's configuration is exported from another module.
+
+```ts
+const productsRack = {
+  path: "/catalog/products",
+  model: { drizzle: { db, table: products } },
+  authorization: { default: false, list: "products.read" },
+};
+app.use(rack(productsRack));
+```
+
+Available options include:
 
 | Option | Purpose |
 |---|---|
@@ -87,7 +98,7 @@ All operations default to `true`. Turn any off with `operations: { create: false
 | `settings` | `primaryKey` (default `"id"`), `softDelete`, `deletedAtField` (default `"deletedAt"`), `returning` |
 | `page` | Panel route: `{ enabled?: boolean, path?: string }` (default path `"/panel"`) |
 | `openapi` | `tags`, `description`, per-operation summaries |
-| `idempotency` | `required` (default `true`), `header` (default `"Idempotency-Key"`), `ttl` seconds (default `86400`), `store` |
+| `idempotency` | `enabled`, `required` (default `true`), `header` (default `"Idempotency-Key"`), `ttl` seconds (default `86400`), `store`, `scope` |
 
 ### Fields and relations
 
@@ -144,17 +155,22 @@ curl -X POST localhost:3000/catalog/products \
   -d '{"name":"Keyboard"}'
 ```
 
-Replays with the same key return the stored `201` with an `Idempotent-Replayed: true` header instead of re-executing. Missing keys are rejected with `400`. Tune with `idempotency: { required, header, ttl, store, scope }` — pass a shared store (e.g. Redis) for multi-instance deploys, and set `scope` to namespace keys per caller. The default is an in-memory store that keeps live entries for their full TTL (it does not survive a restart).
+The first request returns `201`. A missing required key returns `400`. Without `idempotency.scope`, a duplicate key returns `409` and the original response stays private. Use a unique key for each new create.
+
+For replay, have `scope` return a stable caller ID from a verified session. A retry by that caller returns the stored `201` and `Idempotent-Replayed: true`. A configured scope that cannot identify the caller returns `403`.
+The callback may be asynchronous. In multi-tenant applications, include both verified tenant and user IDs in the scope. See the [configuration example](docs/configuration/configuration-reference.md#idempotency).
+
+The default memory store holds up to 1,000 pending and live keys per rack, with a limit of 100 per verified caller scope. At capacity, new keys return `503` before insertion. See the [store configuration](docs/configuration/configuration-reference.md#idempotency) for sizing and coordination across instances.
 
 ### Soft delete
 
-`settings: { softDelete: true }` writes a timestamp to `deletedAt` (override `deletedAtField`) instead of removing rows, and reads skip soft-deleted rows. The panel adds a `Show deleted` toggle and a `Restore` button (`PATCH` clearing `deletedAt`), available when `operations.update` is not disabled.
+`settings: { softDelete: true }` makes DELETE write a timestamp to `deletedAt` (override `deletedAtField`). Ordinary reads skip deleted rows. The panel adds a `Show deleted` toggle and a `Restore` button. Restore requires an authorized PATCH containing only `{ "deletedAt": null }`. Omit the field on POST and PUT.
 
 ## Data adapters
 
-- **Drizzle** (Postgres, SQLite, …): `model: { drizzle: { db, table } }`. Requires `drizzle-orm`. Search uses SQL `ILIKE`, so it works on databases that support it (e.g. PostgreSQL) and fails on SQLite.
+- **Drizzle** (Postgres, SQLite, …) uses `model: { drizzle: { db, table } }` and requires `drizzle-orm`. Search uses `ILIKE` on PostgreSQL and `LIKE` on SQLite and MySQL.
 - **Prisma**: `model: { prisma: { client, model: prisma.product } }`. No extra peer dependency. Prisma does not expose schema info at runtime, so panels fall back to row columns and a raw JSON form body.
-- **ExcelJS**: `model: { exceljs: { file, worksheet, primaryKey } }`. Requires `exceljs`. Uses local `.xlsx` files or in-memory workbooks. Reads/writes are process-local and serialized per workbook instance.
+- **ExcelJS** uses `model: { exceljs: { file, worksheet, primaryKey } }` and requires `exceljs`. Writes to the same local file or workbook are serialized within one process.
 - **Google Sheets**: `model: { googleSheets: { auth, spreadsheetId, worksheet, primaryKey } }`. Requires `googleapis`. Uses Google Sheets API v4 with batch reads/writes and metadata caching. See [docs/guides/google-sheets-integration.md](docs/guides/google-sheets-integration.md).
 
 ## Authorization
@@ -166,7 +182,7 @@ Set `authorization.default` once, then override individual operations. An omitte
 - `true` / `undefined` — allow
 - `false` — 403
 - A permission string such as `"products.delete"` — checked against context `permissions` (`app.decorate`/`app.state`); fails closed when no server-trusted source is wired. The `x-permissions` header is not trusted.
-- A function receiving `{ operation, request, id, resource, permissions }` — return truthy to allow, falsy for 403
+- A function receiving `{ operation, request, id, resource, permissions }` must return or resolve to the boolean `true` to allow access. Other results receive `403`.
 
 ```ts
 authorization: {
@@ -179,9 +195,9 @@ authorization: {
 
 Operation rules do not filter rows by tenant or owner. Add row-level scoping in your query or data layer when needed.
 
-### Better Auth Admin roles (unreleased)
+### Better Auth Admin roles
 
-The `elysia-rack/better-auth` subpath is unreleased; no published package version includes it yet. It maps Better Auth Admin roles and grants to rack rules, with statements and roles defined once in Better Auth. See [Use Better Auth Admin permissions with a rack](docs/guides/better-auth.md) for the complete setup. Login screens, account provisioning, and role assignment belong to your application.
+The `elysia-rack/better-auth` subpath is available since version 0.8.0. It maps Better Auth Admin roles and grants to rack rules, with statements and roles defined once in Better Auth. See [Use Better Auth Admin permissions with a rack](docs/guides/better-auth.md) for the complete setup. Login screens, account provisioning, and role assignment belong to your application.
 
 ```ts
 // permissions.ts — one source of resource and action names
@@ -326,6 +342,7 @@ bun run dev        # run playground/basic.ts
 bun run dev:exceljs
 bun run dev:google-sheets
 bun test           # unit tests (bun:test)
+bun run test:browser  # optional panel integration check with local Firefox
 bun run typecheck  # tsc --noEmit
 bun run build      # dist/ (js via bun build + .d.ts via tsc)
 ```

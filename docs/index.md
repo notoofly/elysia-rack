@@ -2,7 +2,7 @@
 
 elysia-rack is a library for the [Elysia](https://elysiajs.com) web framework. It turns a database model into a complete admin resource: a JSON API, search and filtering, validation, authorization, and a browser panel for creating, editing, and deleting records.
 
-The documentation describes version `0.8.0` of the package.
+The documentation describes version `0.8.5` of the package.
 
 ## What it does
 
@@ -44,7 +44,7 @@ You do not need to build routes, table pages, or forms by hand. You do need to w
 - Reads use the non-standard `QUERY` HTTP method. Reverse proxies, load balancers, and CDNs must allow it.
 - The default idempotency store is held in memory and is not shared between processes.
 - String permission rules fail closed: when no server-trusted permission source is configured, the request is denied. Configure a permission source before relying on them.
-- Search with the Drizzle adapter may fail on SQLite because the adapter uses the PostgreSQL `ILIKE` operator. See [Common issues](troubleshooting/common-issues.md).
+- Drizzle search uses `ILIKE` on PostgreSQL and `LIKE` on SQLite and MySQL. See [Common issues](troubleshooting/common-issues.md).
 - Spreadsheet adapters run query filtering/sorting/pagination in memory and have no database transactions.
 - Prisma does not expose schema information at runtime, so Prisma-backed panels fall back to row columns and a raw JSON form.
 
@@ -60,7 +60,7 @@ You do not need to build routes, table pages, or forms by hand. You do need to w
 | [Basic usage](guides/basic-usage.md) | Use the panel, API, and dashboard day to day |
 | [Common workflows](guides/common-workflows.md) | Read-only resources, soft delete, navigation, protection, and theming |
 | [Authorization](guides/authorization.md) | Operation rules, permission sources, denial responses, and navigation filtering |
-| [Better Auth Admin (unreleased)](guides/better-auth.md) | Map Better Auth Admin roles and grants to rack operations |
+| [Better Auth Admin](guides/better-auth.md) | Map Better Auth Admin roles and grants to rack operations |
 | [Advanced usage](guides/advanced-usage.md) | Custom pages, registry helpers, shared stores, and production setup |
 | [ExcelJS integration](guides/exceljs-integration.md) | Use local `.xlsx` files/workbooks as data sources |
 | [Google Sheets integration](guides/google-sheets-integration.md) | Use Google Sheets as a remote data source |

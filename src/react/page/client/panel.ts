@@ -3,7 +3,7 @@
 // and forms keep working through plain GET navigation.
 
 import { isJsonRecord, parseJson, type Cell, type JsonValue, type RowData } from "../../../rack/json.ts";
-import { href, pageWindow } from "../components/href.ts";
+import { href, pageRange, pageWindow } from "../components/href.ts";
 import { collectFormBody, fillForm } from "../components/panelForm.ts";
 import {
   coerceFieldValue,
@@ -15,6 +15,7 @@ import {
 interface ListQuery {
   page?: number;
   limit?: number;
+  includeDeleted?: boolean;
   sort?: { field?: string; direction?: string };
 }
 
@@ -84,6 +85,7 @@ interface TableConfig {
   pk: string;
   selectable: boolean;
   editable: boolean;
+  deletable: boolean;
   viewable: boolean;
   softDelete: boolean;
   restorable: boolean;
@@ -266,6 +268,7 @@ function tableConfig(root: Element): TableConfig {
     pk: tbl?.getAttribute("data-pk") || "id",
     selectable: !!tbl?.hasAttribute("data-selectable"),
     editable: !!tbl?.hasAttribute("data-editable"),
+    deletable: !!tbl?.hasAttribute("data-deletable"),
     viewable: !!tbl?.hasAttribute("data-viewable"),
     softDelete: !!tbl?.hasAttribute("data-soft-delete"),
     restorable: !!tbl?.hasAttribute("data-restorable"),
@@ -291,18 +294,18 @@ function actionButton(action: CustomAction, id: string): HTMLElement {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.dataset.rackHref = target;
-    btn.dataset.rackMethod = esc(action.method);
+    btn.dataset.rackMethod = action.method;
     btn.className = cls;
     if (action.confirm) {
-      btn.dataset.rackConfirm = esc(action.confirm);
+      btn.dataset.rackConfirm = action.confirm;
     }
-    btn.textContent = esc(action.label);
+    btn.textContent = action.label;
     return btn;
   }
   const a = document.createElement("a");
   a.href = target;
   a.className = cls;
-  a.textContent = esc(action.label);
+  a.textContent = action.label;
   return a;
 }
 
@@ -320,7 +323,7 @@ function actionCell(
     if (cfg.restorable) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.dataset.restoreId = esc(id);
+      btn.dataset.restoreId = id;
       btn.className = cls;
       btn.textContent = "Restore";
       td.appendChild(btn);
@@ -329,7 +332,7 @@ function actionCell(
     if (cfg.viewable) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.dataset.viewId = esc(id);
+      btn.dataset.viewId = id;
       btn.className = cls;
       btn.textContent = "View";
       td.appendChild(btn);
@@ -337,13 +340,15 @@ function actionCell(
     if (cfg.editable) {
       const editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.dataset.editId = esc(id);
+      editBtn.dataset.editId = id;
       editBtn.className = `text-link hover:text-link-hover${cfg.viewable ? " ml-3" : ""} px-1 text-sm font-medium hover:underline`;
       editBtn.textContent = "Edit";
       td.appendChild(editBtn);
+    }
+    if (cfg.deletable) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.dataset.deleteId = esc(id);
+      delBtn.dataset.deleteId = id;
       delBtn.className =
         "text-destructive ml-3 px-1 text-sm font-medium hover:underline";
       delBtn.textContent = "Delete";
@@ -365,11 +370,6 @@ function numericCols(rows: RowData[], cols: string[]): Set<string> {
   return out;
 }
 
-function cellText(field: PanelField | undefined, value: Cell): string {
-  if (value === null || value === undefined) return "";
-  return esc(displayValue(field, value));
-}
-
 function paintRows(
   tbody: HTMLElement,
   cols: string[],
@@ -377,7 +377,8 @@ function paintRows(
   cfg: TableConfig,
 ): void {
   const showActions =
-    cfg.editable || cfg.viewable || cfg.softDelete || cfg.actions.length > 0;
+    cfg.editable || cfg.deletable || cfg.viewable ||
+    (cfg.softDelete && cfg.restorable) || cfg.actions.length > 0;
   const span = cols.length + (cfg.selectable ? 1 : 0) + (showActions ? 1 : 0);
   const numeric = numericCols(rows, cols);
 
@@ -407,7 +408,7 @@ function paintRows(
       input.type = "checkbox";
       input.dataset.selectRow = "";
       input.value = id;
-      input.setAttribute("aria-label", `Select row ${esc(id)}`);
+      input.setAttribute("aria-label", `Select row ${id}`);
       input.className = "accent-primary size-4";
       td.appendChild(input);
       tr.appendChild(td);
@@ -430,7 +431,7 @@ function paintRows(
         span.textContent = displayValue(field, value);
         td.appendChild(span);
       } else {
-        td.textContent = cellText(field, value);
+        td.textContent = displayValue(field, value);
       }
       tr.appendChild(td);
     }
@@ -473,6 +474,12 @@ function paintPages(
 
 function paint(root: Element, json: ListResponse, sp: URLSearchParams): void {
   const params = toParams(sp);
+  // With no initial rows or schema, let the server infer the visible fields
+  // and apply its field configuration once records become available.
+  if (json.data.length && tableOf(root)?.hasAttribute("data-needs-fields")) {
+    window.location.assign(href(params));
+    return;
+  }
   const cols: string[] = [];
   root.querySelectorAll("thead th[data-col]").forEach((th) => {
     cols.push(th.getAttribute("data-col") ?? "");
@@ -486,17 +493,13 @@ function paint(root: Element, json: ListResponse, sp: URLSearchParams): void {
   const tbody = root.querySelector<HTMLElement>("[data-panel-rows]");
   if (tbody) paintRows(tbody, cols, json.data ?? [], cfg);
   const count = root.querySelector("[data-panel-count]");
-  if (count) {
-    const from = total === 0 ? 0 : (page - 1) * limit + 1;
-    count.textContent =
-      total === 0 ? "0 records" : `${from}–${Math.min(page * limit, total)} of ${total} records`;
-  }
+  if (count) count.textContent = pageRange(page, limit, total);
   const totalEl = root.querySelector("[data-panel-total]");
   if (totalEl) totalEl.textContent = `${total} record${total === 1 ? "" : "s"}`;
   const box = root.querySelector<HTMLElement>("[data-panel-pages]");
   if (box) paintPages(box, params, page, totalPages);
 
-  const showDeleted = params.includeDeleted === "true";
+  const showDeleted = q.includeDeleted ?? (params.includeDeleted === "true" || params.includeDeleted === "1");
   root.querySelectorAll<HTMLAnchorElement>("a[data-deleted-toggle]").forEach((a) => {
     a.textContent = showDeleted ? "Hide deleted" : "Show deleted";
     a.setAttribute(

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { isJsonRecord, type Cell, type RowData } from "../json.ts";
 import type { ParsedListQuery } from "../query.ts";
 import type { Rack } from "../types/index.ts";
@@ -92,22 +92,35 @@ async function loadExcelJS(): Promise<ExcelJSModule> {
 }
 
 const workbookCache = new WeakMap<object, ExcelWorkbook>();
-const writeLocks = new WeakMap<object, Promise<void>>();
+const objectWriteLocks = new WeakMap<object, Promise<void>>();
+const fileWriteLocks = new Map<string, Promise<void>>();
 
-async function withWriteLock<T>(key: object, fn: () => Promise<T>): Promise<T> {
-  const prev = writeLocks.get(key) ?? Promise.resolve();
+async function withWriteLock<T>(key: object | string, fn: () => Promise<T>): Promise<T> {
+  const get = () => typeof key === "string" ? fileWriteLocks.get(key) : objectWriteLocks.get(key);
+  const set = (value: Promise<void>) => typeof key === "string" ? fileWriteLocks.set(key, value) : objectWriteLocks.set(key, value);
+  const del = () => typeof key === "string" ? fileWriteLocks.delete(key) : objectWriteLocks.delete(key);
+  const prev = get() ?? Promise.resolve();
   let release!: () => void;
   const current = new Promise<void>((resolve) => {
     release = resolve;
   });
-  writeLocks.set(key, prev.then(() => current));
+  const queued = prev.then(() => current);
+  set(queued);
   await prev;
   try {
     return await fn();
   } finally {
     release();
-    if (writeLocks.get(key) === current) writeLocks.delete(key);
+    if (get() === queued) del();
   }
+}
+
+function withConfigWriteLock<T>(config: ExcelConfig, fn: () => Promise<T>): Promise<T> {
+  const file = config.file && shouldPersist(config) ? resolve(config.file) : undefined;
+  if (file && config.workbook) {
+    return withWriteLock(file, () => withWriteLock(config.workbook!, fn));
+  }
+  return withWriteLock(file ?? config.workbook ?? config, fn);
 }
 
 function isRichText(value: unknown): value is { richText: Array<{ text?: string }> } {
@@ -156,8 +169,10 @@ function readHeaders(ws: ExcelWorksheet, headerRow: number): string[] {
     if (header) headers[i - 1] = header;
   }
   const compact: string[] = [];
+  const lastHeader = headers.findLastIndex((header) => Boolean(header));
   for (let i = 0; i < headers.length; i++) {
     const h = headers[i];
+    if (!h && i < lastHeader) throw spreadsheetError("INVALID_HEADER", "Header row contains an empty column between named columns");
     if (h) compact.push(h);
   }
   if (compact.length === 0)
@@ -226,7 +241,14 @@ async function persistWorkbook(config: ExcelConfig, workbook: ExcelWorkbook): Pr
   const tmp = join(dir, `.tmp-${Date.now()}-${Math.random().toString(36).slice(2)}.xlsx`);
   try {
     const buffer = await workbook.xlsx.writeBuffer();
-    await writeFile(tmp, Buffer.from(buffer as ArrayBuffer));
+    const existingMode = await stat(config.file).then((info) => info.mode & 0o777, () => 0o600);
+    const handle = await open(tmp, "wx", 0o600);
+    try {
+      await handle.writeFile(Buffer.from(buffer as ArrayBuffer));
+      await handle.chmod(existingMode);
+    } finally {
+      await handle.close();
+    }
     await rename(tmp, config.file);
   } catch (error) {
     await rm(tmp, { force: true }).catch(() => undefined);
@@ -239,7 +261,10 @@ function writeRow(ws: ExcelWorksheet, rowNumber: number, headers: string[], data
   for (let c = 0; c < headers.length; c++) {
     const header = headers[c]!;
     const value = data[header];
-    row.getCell(c + 1).value = value === undefined ? null : (value as unknown);
+    // ExcelJS treats object values as instructions for constructing special cells.
+    row.getCell(c + 1).value = value != null && typeof value === "object" && !(value instanceof Date)
+      ? JSON.stringify(value)
+      : value ?? null;
   }
   row.commit?.();
 }
@@ -305,8 +330,7 @@ export const exceljsAdapter: CrudAdapter = {
   async create(model, body, opts) {
     const config = configOf(model);
     const o = withPrimaryKey(opts, config);
-    const lockKey = config.workbook ?? (config as object);
-    return withWriteLock(lockKey, async () => {
+    return withConfigWriteLock(config, async () => {
       const workbook = await loadWorkbook(config);
       const hr = headerRowNumber(config);
       const ws = getWorksheet(workbook, config);
@@ -335,8 +359,7 @@ export const exceljsAdapter: CrudAdapter = {
   async remove(model, id, opts) {
     const config = configOf(model);
     const o = withPrimaryKey(opts, config);
-    const lockKey = config.workbook ?? (config as object);
-    return withWriteLock(lockKey, async () => {
+    return withConfigWriteLock(config, async () => {
       const workbook = await loadWorkbook(config);
       const hr = headerRowNumber(config);
       const ws = getWorksheet(workbook, config);
@@ -348,6 +371,7 @@ export const exceljsAdapter: CrudAdapter = {
       if (!rec) return null;
       if (opts.softDelete) {
         const deletedAt = opts.deletedAtField ?? "deletedAt";
+        if (rec.data[deletedAt] != null) return null;
         if (!headers.includes(deletedAt)) headers.push(deletedAt);
         const next = { ...rec.data, [deletedAt]: new Date().toISOString() };
         ensureHeaders(ws, hr, headers);
@@ -371,8 +395,7 @@ async function mutate(
 ): Promise<RowData | null | undefined> {
   const config = configOf(model);
   const o = withPrimaryKey(opts, config);
-  const lockKey = config.workbook ?? (config as object);
-  return withWriteLock(lockKey, async () => {
+  return withConfigWriteLock(config, async () => {
     const workbook = await loadWorkbook(config);
     const hr = headerRowNumber(config);
     const ws = getWorksheet(workbook, config);

@@ -1,4 +1,4 @@
-import type { JsonValue, RowData } from "../json.ts";
+import type { JsonValue } from "../json.ts";
 
 export type Awaitable<T> = T | Promise<T>;
 
@@ -17,6 +17,12 @@ export interface CrudIdempotencyRecord {
  */
 export interface CrudIdempotencyStore {
   get(key: string): Awaitable<CrudIdempotencyRecord | undefined>;
+  /**
+   * Optional admission check after a miss, before the insert. Return a
+   * release callback, or undefined to refuse the write with 503. The rack
+   * calls release after set or on failure. Keep completed records until expiry.
+   */
+  tryReserve?(key: string): (() => void) | undefined;
   set(
     key: string,
     record: CrudIdempotencyRecord,
@@ -55,7 +61,8 @@ export interface CrudIdempotencyOptions {
 
   /**
    * Custom store. Defaults to an in-memory store (per rack instance).
-   * Use a shared store (e.g. Redis) when running multiple instances.
+   * A shared store persists responses across instances, but get/set alone does
+   * not coordinate concurrent creates across instances.
    */
   store?: CrudIdempotencyStore;
 
@@ -64,13 +71,12 @@ export interface CrudIdempotencyOptions {
    * id) from the request context. A keyed request receives 403 if this
    * callback cannot return a nonempty string.
    *
-   * When omitted, keys share one namespace per rack instance. That is safe
-   * only when idempotency keys are unguessable and never reused across
-   * callers; otherwise provide this to isolate callers.
+   * When omitted, keys share one namespace per resource and duplicates
+   * receive 409. Only a resolved caller scope enables response replay.
    */
   scope?: (context: {
     request: Request;
     permissions?: readonly string[];
     store?: Record<string, JsonValue>;
-  }) => string | undefined;
+  }) => Awaitable<string | undefined>;
 }
