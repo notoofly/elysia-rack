@@ -82,6 +82,12 @@ To remove the handling entirely, set `enabled: false`.
 
 **Verification:** the same request returns `201`.
 
+## Create returns 409 or 503
+
+An unscoped key that is already in use returns `409`. Check whether the original create succeeded before submitting a new key. To let callers retry and receive their own response, set `idempotency.scope` using a verified identity.
+
+If the memory store returns `503` for a new key, the insert has not started. Retry with the same key when a slot becomes available. You can set the overall and per-scope limits with `createMemoryIdempotencyStore(maxEntries, maxEntriesPerScope)` or use a durable store.
+
 ## A filter is ignored
 
 **Problem:** a query parameter does not change the results.
@@ -108,21 +114,11 @@ query: {
 
 **Verification:** send a list request with `?search=keyboard`. The response `query.search` should contain the value and the configured field list.
 
-## Search fails on SQLite
+## Drizzle search behavior by database
 
-**Problem:** a list request with `search` returns a database error such as `near "ilike": syntax error` when using the Drizzle adapter with SQLite.
+The Drizzle adapter uses `ILIKE` on PostgreSQL and `LIKE` on SQLite and MySQL. Configure `query.searchable` with the fields that should be included.
 
-**Possible cause:** this behavior was reproduced during preparation of this documentation. The Drizzle adapter emits the PostgreSQL `ILIKE` operator, which SQLite does not support.
-
-**Solution:**
-
-1. Omit `query.searchable` on SQLite resources.
-2. Use filters for simple matching.
-3. Use a database that supports `ILIKE`, such as PostgreSQL, when full text search is required.
-
-The panel hides the search box when `searchable` is empty, so users are not offered a broken control.
-
-**Verification:** list requests without `search` succeed, and the panel no longer shows the search field.
+If a search request fails, confirm that the selected database supports its SQL operator and that the searchable columns exist. The panel hides the search box when `searchable` is empty.
 
 ## An item route returns 404 for an existing row
 
@@ -156,7 +152,13 @@ The panel hides the search box when `searchable` is empty, so users are not offe
 
 **Problem:** the `New record` dialog shows a JSON text area instead of individual inputs.
 
-**Possible cause:** the adapter did not return field information. This is expected with Prisma, which does not expose its schema at runtime, or when the table has no known columns.
+**Possible cause:** the adapter did not return field information. This is expected with Prisma, which does not expose its schema at runtime, or when a spreadsheet has no readable headers/sample data.
+
+**Solution:**
+
+- Ensure spreadsheet header row is present and configured by `headerRow`.
+- Add `metadata.fields` to define labels/formats explicitly.
+- For Prisma, seed at least one row or use raw JSON intentionally.
 
 **Solution:**
 
@@ -174,16 +176,14 @@ The panel hides the search box when `searchable` is empty, so users are not offe
 
 - `metadata.hidden` is `true`.
 - `metadata.parent` points to an ID that is not registered, while you expected nesting.
-- The `authorization.list` rule denied the current caller.
 - `rack()` was called after the page rendered, or after startup in a way that does not affect the running process.
 
 **Solution:**
 
 1. Set `metadata.hidden` to `false` or remove it.
 2. Check that `metadata.parent` matches another resource's `metadata.id`.
-3. Check the caller's permissions and the `list` rule; denied resources are removed from the tree.
-4. Register every resource during application startup.
-5. Restart the server after changing registration code.
+3. Register every resource during application startup.
+4. Restart the server after changing registration code.
 
 **Verification:** reload any panel or the dashboard. The resource appears in the expected group and position.
 
@@ -234,9 +234,9 @@ The panel hides the search box when `searchable` is empty, so users are not offe
 
 **Possible cause:** each instance uses its own default in-memory store.
 
-**Solution:** configure `idempotency.store` with a shared backend such as Redis or a database table, and use the same store and TTL on every instance.
+**Solution:** configure a shared backend to replay completed responses across instances. Simultaneous creates still require additional atomic coordination around the create; the store get/set contract alone cannot prevent that race.
 
-**Verification:** send the same create request twice through different instances. The second response should include `Idempotent-Replayed: true`, and the database should contain one record.
+**Verification:** test sequential replay and concurrent requests through different instances. Verify the database contains one record when your additional coordination is enabled.
 
 ## The package fails to import or reports a peer dependency error
 
@@ -247,7 +247,7 @@ The panel hides the search box when `searchable` is empty, so users are not offe
 **Solution:**
 
 1. Confirm Bun 1.0.0 or newer, or Node.js 20.0.0 or newer.
-2. Confirm Elysia 1.4.0 or newer.
+2. Confirm Elysia 1.4.31 or newer in the 1.x series.
 3. Confirm React and React DOM 18 or newer if you use the panel.
 4. Confirm Drizzle ORM 0.45.0 or newer if you use the Drizzle adapter.
 5. Reinstall dependencies with your package manager.
@@ -274,3 +274,44 @@ The panel hides the search box when `searchable` is empty, so users are not offe
 - [FAQ](../faq.md)
 - [Configuration reference](../configuration/configuration-reference.md)
 - [Common workflows](../guides/common-workflows.md)
+
+
+## ExcelJS: file not found / worksheet missing
+
+**Problem:** requests fail with `FILE_NOT_FOUND` or `MISSING_WORKSHEET`.
+
+**Possible cause:** the configured `file` path is wrong, or the workbook has no worksheet with the configured name.
+
+**Solution:** verify `file`, `worksheet`, and `headerRow`. Set `createWorksheet: true` only when creating a new worksheet intentionally.
+
+**Verification:** list endpoint returns records or an empty list.
+
+## ExcelJS: persistence failed or concurrent writes
+
+**Problem:** mutations fail with `PERSISTENCE_FAILED`, or concurrent writes overwrite data.
+
+**Possible cause:** file permissions/disk errors, or multiple processes writing the same `.xlsx` file.
+
+**Solution:** ensure the process can write the target directory. Use a single writer process for file-backed workbooks; ExcelJS is not a multi-process transactional store.
+
+**Verification:** repeat the mutation and confirm the `.xlsx` file opens and contains the expected row.
+
+## Google Sheets: auth or permission error
+
+**Problem:** requests fail with `AUTH_FAILURE`.
+
+**Possible cause:** invalid credentials, wrong scopes, spreadsheet not shared with service account, or expired OAuth token.
+
+**Solution:** verify Google Sheets API is enabled, credentials are valid, and the spreadsheet is shared with the caller. Use `spreadsheets.readonly` for read-only resources and `spreadsheets` for CRUD.
+
+**Verification:** `QUERY /data` returns rows.
+
+## Google Sheets: quota or timeout
+
+**Problem:** requests fail with `API_QUOTA` or `NETWORK_TIMEOUT`.
+
+**Possible cause:** Google API quota limits, large sheets, or network instability.
+
+**Solution:** reduce request frequency, keep sheets reasonably sized, cache at app level where appropriate, and avoid unnecessary writes. Spreadsheet adapters already batch reads/writes and cache metadata briefly.
+
+**Verification:** retry with lower load; successful response includes data.

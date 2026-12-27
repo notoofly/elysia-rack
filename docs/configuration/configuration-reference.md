@@ -2,13 +2,22 @@
 
 This page lists every user-facing option. All options are passed in TypeScript code. Restart the application after any change.
 
-## `rack(path, options)`
+## `rack(path, options)` or `rack({ path, ...options })`
 
-`path` is the URL prefix for the resource, for example `/catalog/products`. `options` accepts the keys below. Only `model` is required.
+`path` is the URL prefix for the resource, for example `/catalog/products`. Both call forms accept the keys below. The single-object form includes `path` and `model` in one reusable configuration.
+
+```ts
+const config = {
+  path: "/catalog/products",
+  model: { drizzle: { db, table: products } },
+  authorization: { default: false, list: "products.view" },
+};
+app.use(rack(config));
+```
 
 | Option | Type | Default | Purpose |
 |---|---|---|---|
-| `model` | Drizzle or Prisma model object | Required | Selects the adapter and the table or model |
+| `model` | Drizzle, Prisma, ExcelJS, or Google Sheets model object | Required | Selects the adapter and data source |
 | `settings` | object | See below | Primary key, soft delete, and response data |
 | `operations` | object | All enabled | Turns individual routes on or off |
 | `validation` | object | None | Elysia or TypeBox schemas per operation |
@@ -21,7 +30,7 @@ This page lists every user-facing option. All options are passed in TypeScript c
 
 ## `model`
 
-The two shapes are mutually exclusive.
+Model shapes are mutually exclusive.
 
 Drizzle:
 
@@ -45,7 +54,38 @@ model: {
 }
 ```
 
-The Drizzle adapter inspects the table columns to build panel forms. The Prisma adapter cannot inspect its schema at runtime, so Prisma forms fall back to the columns in existing rows or a raw JSON field for an empty table.
+ExcelJS:
+
+```ts
+model: {
+  exceljs: {
+    file: "./data/products.xlsx", // or workbook
+    workbook,                      // in-memory Workbook instance
+    worksheet: "Products",
+    primaryKey: "id",              // optional, defaults to settings.primaryKey/"id"
+    headerRow: 1,                  // optional
+    persist: true,                 // optional, default true when file is set
+    createWorksheet: false,        // optional
+  },
+}
+```
+
+Google Sheets:
+
+```ts
+model: {
+  googleSheets: {
+    auth,                          // GoogleAuth/OAuth2Client/pre-authed client
+    spreadsheetId: "...",
+    worksheet: "Products",
+    primaryKey: "id",              // optional
+    headerRow: 1,                  // optional
+    metadataCacheTtl: 30_000,      // optional ms, 0 disables cache
+  },
+}
+```
+
+The Drizzle adapter inspects table columns to build panel forms. Prisma does not expose schema at runtime. Spreadsheet adapters infer fields from headers/sample rows when possible; use `metadata.fields` for explicit labels/formats.
 
 ## `settings`
 
@@ -90,7 +130,7 @@ settings: {
 }
 ```
 
-The panel adds a `Show deleted` toggle (sets `includeDeleted=true` on list queries) and a `Restore` button on deleted rows. Restore clears `deletedAtField` through `PATCH /{id}`.
+The panel adds a `Show deleted` toggle (sets `includeDeleted=true` on list queries) and a `Restore` button on deleted rows. Only DELETE can set the timestamp. Restore requires an enabled, authorized PATCH with exactly `{ "deletedAt": null }` (use the configured field name). Allow this shape in your update schema if you support restore. POST and PUT must omit the deletion field. The rack returns 403 for other writes to that field after schema validation.
 
 ## `operations`
 
@@ -157,10 +197,13 @@ Validation checks the shape of the data. It does not enforce ownership or busine
 
 ## `authorization`
 
-Each operation accepts a rule. Rules are evaluated independently. For a full walkthrough, see the [Authorization guide](../guides/authorization.md).
+For a full guide with permission sources, denial responses, and navigation filtering, see [Authorization](../guides/authorization.md). For Better Auth Admin roles, see [Use Better Auth Admin permissions with a rack](../guides/better-auth.md) (available from `elysia-rack/better-auth` since version 0.8.0).
+
+Each operation uses its explicit rule, then falls back to `default`. If both are omitted, access is allowed. Operation rules do not filter rows by tenant or owner; add row-level scoping in your query or data layer.
 
 ```ts
 authorization: {
+  default: false,
   list: true,
   detail: "products.view",
   create: "products.create",
@@ -171,10 +214,11 @@ authorization: {
 
 | Rule | Effect |
 |---|---|
-| Omitted or `true` | Allow |
+| Omitted | Inherit the default |
+| `true` | Allow |
 | `false` | Deny with `403` |
 | String | Require the named permission |
-| Function | Call it and allow when the result is truthy |
+| Function | Call it and allow only when the result is the boolean `true` |
 
 ### String permissions
 
@@ -184,6 +228,8 @@ A string rule is checked against these server-trusted sources, in order:
 2. `permissions` stored with `app.state("permissions", ["products.view"])`.
 
 The caller-controlled `x-permissions` request header is never trusted and cannot satisfy a string rule. If neither source is present, the request is denied with `403` (fail closed). Mount a permission source before using string rules.
+
+Use `app.derive` for request-scoped permissions. If the `derive` lives inside a named Elysia plugin, pass `{ as: "global" }` and mount the plugin before routes that read permissions; `.decorate("permissions", fn)` stores the function itself instead of an array.
 
 ### Function rules
 
@@ -195,13 +241,13 @@ A function rule receives an object with:
 | `request` | The incoming `Request` object |
 | `id` | The item ID for item routes, otherwise `undefined` |
 | `resource` | The model object passed to `rack()` |
-| `permissions` | Server-trusted permissions for this request, when a source is wired |
+| `permissions` | Server-trusted permission list for this request, if configured |
 
-Return `true` or a truthy value to allow, and `false` to deny with `403`.
+Return the boolean `true` to allow; any other result denies with `403`.
 
-### Panel access
+### Panel access and navigation
 
-The panel page uses the `list` rule. The dashboard and panel sidebars filter their trees with the same rule through `getAuthorizedRackTree(context)`. The dashboard URL itself is not protected; protect it and custom pages in your application if needed.
+The panel page uses the `list` rule. Dashboard and panel navigation include only mounted resources whose `list` rule allows the request, using the same app-scoped lookup as `getMountedRackTree(context)`. The dashboard URL and custom pages are plain Elysia routes without a built-in authorization check; protect them in your application when needed.
 
 ## `query`
 
@@ -233,8 +279,8 @@ Behavior:
 - If `sortable` is omitted, any field name is accepted as a sort field.
 - If a requested sort is not allowed, `defaultSort` is used instead.
 - If `defaultSort` is omitted, no sorting is applied unless a valid sort is requested.
-- Page numbers start at 1. Invalid values fall back to page 1.
-- Page size is clamped between 1 and `pagination.max`. A non-numeric `limit` becomes 1.
+- Page numbers start at 1. Non-integer, non-finite, and unsafe values fall back to page 1.
+- Page size is clamped between 1 and `pagination.max`. Non-integer, non-finite, and unsafe limits become 1.
 
 ### List parameters
 
@@ -286,7 +332,7 @@ metadata: {
 | `icon` | string | None | Lucide icon name such as `package` or `ShoppingCart` |
 | `order` | number | `0` | Sort order within the group, lower first |
 | `hidden` | boolean | `false` | Hide from the sidebar and dashboard |
-| `hiddenFields` | string[] | None | Field names hidden from table columns, create/edit forms, and bulk field picker |
+| `hiddenFields` | string[] | None | Hide fields from the table, forms and bulk picker. An explicit `filterable` entry still exposes filter options. |
 | `fields` | object | None | Per-field display config keyed by field name (see below) |
 
 ### `metadata.fields`
@@ -352,16 +398,30 @@ Controls replay protection for `POST` create requests.
 | `header` | string | `"Idempotency-Key"` | Header that carries the client key |
 | `ttl` | number | `86400` | Replay window in seconds |
 | `store` | object | In-memory store | Custom shared store |
-| `scope` | function | none | Derive a server-trusted caller scope (e.g. principal/tenant id) |
+| `scope` | sync or async function | none | Derive a server-trusted caller scope from a verified principal and tenant |
 
 Behavior:
 
 - Keys are scoped per resource, so the same key can be used on different resources.
 - When `scope` returns a value, keys are also scoped per caller: two callers that send the same key do not see each other's stored response.
-- Without `scope`, all callers of a rack instance share one namespace. Only rely on that when keys are unguessable and never reused across callers.
-- A replay returns the stored status and body with the header `Idempotent-Replayed: true`.
-- Concurrent requests with the same key in one process share a single insert.
-- The default memory store never evicts live entries within their TTL, so execute-once holds for the process lifetime. It does not survive a restart and is not shared between processes.
+- Without `scope`, the first successful request stores only a conflict marker. A duplicate during processing or within the TTL returns `409`, even if the store still contains a response from an older release. Callers can still collide on a shared key.
+- With a verified scope, a retry returns the stored status and body with the header `Idempotent-Replayed: true`. Concurrent retries for the same caller and key on one rack instance wait for the first insert.
+- The default memory store holds up to 1,000 pending and live keys per rack, with up to 100 keys per verified caller scope. Set both limits with `createMemoryIdempotencyStore(maxEntries, maxEntriesPerScope)`. At capacity it purges expired records and returns `503` before an insert if no slot is available. Existing records survive until expiry or process restart. Unscoped requests share a single namespace, so the per-caller limit requires a verified scope.
+- The create and store write are separate operations. If the create succeeds but the store write fails or the process stops before it completes, a retry may create another record. For a durable exactly-once guarantee, coordinate the idempotency record and create atomically in the application data layer.
+
+For authenticated applications, resolve identity from your verified session. This example uses an application-provided session lookup and includes both tenant and user IDs.
+
+```ts
+idempotency: {
+  scope: async ({ request }) => {
+    const session = await verifiedSessionFor(request);
+    if (!session) return undefined;
+    return JSON.stringify([session.tenantId, session.userId]);
+  },
+}
+```
+
+`verifiedSessionFor` must validate the session server-side. Never derive a replay scope from a user-supplied header, request body, or unverified token claim. Keep the identity stable across retries and distinct across callers. A configured callback that cannot resolve an identity returns 403 for keyed POST requests.
 
 Custom store contract:
 
@@ -378,7 +438,11 @@ const store: Rack.CrudIdempotencyStore = {
 };
 ```
 
-The store receives keys that are already scoped to the resource (and to the caller when `idempotency.scope` is set). It must honor the TTL when one is provided.
+The store receives opaque keys scoped to the resource and, when configured, to the caller. It must honor the TTL. A configured scope callback must return a nonblank string from a verified identity for keyed requests or the rack returns HTTP 403. Switching from shared keys to caller scopes creates new keys, so allow outstanding retries to finish before that switch.
+
+Bounded stores can implement `tryReserve(key)` after a cache miss. Return a synchronous cleanup function to accept the insert, or `undefined` to return 503. The rack calls cleanup on both success and failure. Cleanup should release only an outstanding reservation and preserve a completed record.
+
+**Upgrading a durable store.** The versioned `rack-v2/` namespace uses an encoded tuple of resource, caller scope, and client key. Existing entries in the older delimiter-based format expire under their original TTL. A retry across the upgrade can execute a create again. For a cutover that preserves replay guarantees, pause creates across all instances for the longest outstanding TTL before switching versions, or migrate live records using independently recorded resource, scope, and client key values. Preserve their remaining TTL and switch all writers together. The old key alone cannot reliably recover its components.
 
 ## `openapi`
 
@@ -413,9 +477,9 @@ Per-operation values override the resource-level values. If `openapi.tags` is om
 | `pagePath` | string | `"/dashboard"` | React page registry key to render |
 | `donate` | boolean | `true` | Show or hide the Ko-fi link |
 
-The dashboard renders the resources the caller may list as a table with a sidebar. It reads the registry when the page is rendered, so resources can be registered before or after the dashboard is mounted.
+The dashboard renders every registered resource as a table with a sidebar. It reads the registry when the page is rendered, so resources can be registered before or after the dashboard is mounted.
 
-The dashboard filters its resource tree by `authorization.list`, but its path has no built-in authorization. Protect its path in your application if it should not be public.
+The dashboard has no built-in authorization. Protect its path in your application if it should not be public.
 
 ## `reactPlugin(options)`
 
@@ -478,14 +542,15 @@ The first argument is a key in the page registry. The second argument is passed 
 
 ## Registry helpers
 
-These helpers expose the in-memory resource registry. They are useful for custom navigation and custom pages.
+Use `getMountedRackTree(ctx)` with the complete Elysia request context for custom navigation. The built-in dashboard and panel use this same app-scoped helper.
 
 | Helper | Returns |
 |---|---|
 | `listRacks()` | All registrations in registration order |
 | `getRack(id)` | One registration by `metadata.id`, or `undefined` |
 | `getRackTree()` | Nested tree sorted by `order` then label |
-| `getAuthorizedRackTree(ctx)` | Tree filtered by each rack's `authorization.list` rule against `ctx` |
+| `getMountedRackTree(ctx)` | Tree of rack plugins mounted on the serving app that allow this request to list |
+| `getAuthorizedRackTree(ctx)` | Trusted process-wide lookup filtered by list policy across all registered apps |
 | `flatRackTree()` | Depth-first list of registrations |
 | `buildRackTree(racks)` | Tree built from an explicit registration list |
 | `clearRacks()` | Clears the registry, mainly for tests |
@@ -496,24 +561,26 @@ The registry lives in memory and is filled when `rack()` runs during startup. It
 
 These helpers are exported from `elysia-rack` and are useful when you need direct access to the adapter layer or the idempotency store.
 
-### ORM adapters
+### Data adapters
 
 | Export | Source | Purpose |
 |---|---|---|
 | `drizzleAdapter` | `elysia-rack` | Drizzle ORM adapter (Postgres, SQLite, …) |
 | `prismaAdapter` | `elysia-rack` | Prisma adapter |
+| `exceljsAdapter` | `elysia-rack` / `elysia-rack/exceljs` | ExcelJS workbook/file adapter |
+| `googleSheetsAdapter` | `elysia-rack` / `elysia-rack/google-sheets` | Google Sheets API adapter |
 | `getAdapter(model)` | `elysia-rack` | Returns the `CrudAdapter` for a model |
-| `resolveAdapter(model)` | `elysia-rack` | Returns `"drizzle"` or `"prisma"` for a model |
+| `resolveAdapter(model)` | `elysia-rack` | Returns adapter name for a model |
 
-Each adapter implements the `CrudAdapter` contract: `describe`, `list`, `detail`, `create`, `replace`, `update`, and `remove`. The `rack()` function selects the adapter automatically based on the `model` shape (`{ drizzle }` or `{ prisma }`).
+Each adapter implements the `CrudAdapter` contract: `describe`, `list`, `detail`, `create`, `replace`, `update`, and `remove`. The `rack()` function selects the adapter automatically based on the `model` shape.
 
 ### Idempotency store
 
 | Export | Source | Purpose |
 |---|---|---|
-| `createMemoryIdempotencyStore(maxEntries?)` | `elysia-rack` | Default in-memory idempotency store (soft ceiling of 1,000 live entries by default; expired entries are purged) |
+| `createMemoryIdempotencyStore(maxEntries?)` | `elysia-rack` | In-memory store with a hard limit of 1,000 pending and live keys by default |
 
-Pass the result to `idempotency.store` if you want to control the store size or reuse the same store across racks within one process. The memory store never evicts live entries within their TTL, so memory grows with the number of unique keys issued in that window. For strict execute-once across restarts or multi-instance deploys, use a durable shared store (e.g. Redis) that implements the `CrudIdempotencyStore` contract instead.
+Pass the result to `idempotency.store` to control capacity or share a store within one process. Set `maxEntries` to a positive safe integer. The limit counts keys, so memory usage also depends on response size. Direct calls to `set` throw `RangeError` when a new key would exceed the limit. A durable shared store can replay scoped responses across instances and restarts. Concurrent creates across instances require atomic coordination around the insert.
 
 ### React page utilities
 

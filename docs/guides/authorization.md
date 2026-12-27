@@ -2,6 +2,8 @@
 
 Authorization in elysia-rack is application code, not a login system. Your app authenticates the caller and provides permission data. elysia-rack uses that data to allow or deny each CRUD operation and to build per-caller navigation.
 
+To resolve permissions from Better Auth Admin roles, see [Use Better Auth Admin permissions with a rack](better-auth.md). The adapter is available from `elysia-rack/better-auth` since version 0.8.0.
+
 Rules are configured in the top-level `authorization` option of `rack(path, options)`. They are not nested under `settings`.
 
 ## What a rule controls
@@ -19,7 +21,15 @@ Each operation has its own rule. Rules are evaluated independently.
 
 `{pk}` is `settings.primaryKey` (`id` by default).
 
-Two different options can close the same feature:
+Operation rules decide whether a request may perform an operation. They do not filter rows by tenant, owner, or any other field. Add row-level scoping in the query or data layer when callers should only see or modify their own records.
+
+Authorization callbacks run before the adapter operation, not in the same database transaction. If access depends on ownership or grants that can change concurrently, enforce the predicate atomically in the data layer (for example with row-level security or a conditional write). A separate callback lookup cannot guarantee that a later operation sees the same state. List rules also do not filter individual rows.
+
+Item rules receive the route ID as text. Numeric Drizzle and Prisma IDs must use their canonical representation: aliases such as `01`, `+1`, and `1e0` do not resolve to ID `1`. Spreadsheet IDs are compared by their exact string representation. Prisma does not expose primary-key types to this adapter, so ambiguous numeric-looking text IDs are also rejected there.
+
+With soft delete enabled, only DELETE can set the deletion timestamp. Restoring a record requires the `update` grant and a PATCH containing only the configured deletion field set to `null`. A `replace` grant alone cannot restore a record.
+
+There are two ways to restrict an operation.
 
 - `operations.<operation>: false` removes the route. The response is `404`.
 - `authorization.<operation>` keeps the route but checks access. A denial is `403`.
@@ -28,10 +38,13 @@ Two different options can close the same feature:
 
 ## Rule types
 
+Set `authorization.default` once, then override individual operations. An omitted operation inherits `default`. If both are omitted, access is allowed.
+
 ```ts
 rack("/catalog/products", {
   model,
   authorization: {
+    default: false,
     list: "products.view",
     detail: "products.view",
     create: "products.write",
@@ -44,10 +57,11 @@ rack("/catalog/products", {
 
 | Rule | Result |
 |---|---|
-| Omitted or `true` | Allow |
+| Omitted | Inherit `authorization.default`, or allow when there is no default |
+| `true` | Allow |
 | `false` | Deny with `403` |
 | String | Require that permission from a server-trusted source |
-| Function | Await it; a truthy result allows, a falsy result denies with `403` |
+| Function | Await it; only the boolean `true` allows, all other results deny with `403` |
 
 Function rules may be synchronous or asynchronous.
 
@@ -67,6 +81,7 @@ The context does not include `store` or a `user` object. Read trusted session da
 
 ```ts
 authorization: {
+  default: false,
   list: ({ permissions }) => (permissions?.includes("orders.view") ?? false),
   detail: async ({ id, permissions, request }) => {
     if (permissions?.includes("orders.admin") === true) return true;
@@ -126,6 +141,7 @@ const app = new Elysia()
       model: productsModel,
       metadata: { id: "products", label: "Product", group: "Catalog", order: 1 },
       authorization: {
+        default: false,
         list: "products.view",
         detail: "products.view",
         create: "products.write",
@@ -140,6 +156,7 @@ const app = new Elysia()
       model: ordersModel,
       metadata: { id: "orders", label: "Order", group: "Catalog", order: 2 },
       authorization: {
+        default: false,
         list: "orders.view",
         detail: async ({ id, permissions, request }) => {
           if (permissions?.includes("orders.admin") === true) return true;
@@ -159,7 +176,7 @@ Mount the permission source before the racks that use it. With the setup above:
 - A caller without `products.view` gets `403` on both the product panel and `QUERY /catalog/products/data`.
 - A caller with `products.view` but not `products.write` can open the product panel but gets `403` when creating or editing.
 - No caller can delete products or orders because those rules are `false`.
-- The dashboard and both sidebars show only resources whose `list` rule allows the current caller.
+- The dashboard and panel navigation show only resources whose `list` rule allows the current caller.
 
 ## Denial responses
 
@@ -187,22 +204,19 @@ The panel renders action buttons from `operations` flags. It does not receive pe
 
 ## Dashboard and navigation filtering
 
-`dashboard()` and the panel route filter the registry tree with `getAuthorizedRackTree(context)` before rendering. Each resource's `authorization.list` rule is evaluated against the same request context used by the data routes. Unauthorized resources are absent from the sidebar, dashboard table, and rendered HTML.
+`dashboard()` and the panel route filter navigation with `getMountedRackTree(context)` before rendering. Each mounted resource's `authorization.list` rule is evaluated against the same request context used by the data routes. Unauthorized resources are absent from the dashboard and panel navigation and from the rendered HTML.
 
-The panel route checks its own `list` rule before building the tree, so that rule can run more than once per panel request. Keep function rules free of side effects.
+The panel route checks its own `list` rule before building the tree, so that rule can run more than once per panel request. Dashboard and panel navigation also evaluate each mounted resource's `list` rule. Keep function rules free of side effects.
 
-`getRackTree()` remains the raw, unfiltered registry helper. Use it for server-side tooling. For your own per-caller navigation, use the authorized helper:
+`getRackTree()` remains the raw, unfiltered registry helper. Use it for trusted server-side tooling. For request-scoped navigation in your own routes, use `getMountedRackTree(context)`:
 
 ```ts
-import { page } from "elysia-rack/react";
-import { getAuthorizedRackTree } from "elysia-rack";
+import { getMountedRackTree } from "elysia-rack";
 
-app.get("/my-nav", async (context) =>
-  page("/my-nav", { tree: await getAuthorizedRackTree(context) }),
-);
+app.get("/my-nav", (context) => getMountedRackTree(context));
 ```
 
-`getAuthorizedRackTree(ctx)` returns a promise because rules can be async. Pass an Elysia context with `request`, and optionally `permissions` and `store`. A resource registered without authorization rules stays in the tree.
+The built-in dashboard and panel use the same app-scoped helper. `getAuthorizedRackTree(ctx)` is also available when you intentionally want a trusted process-wide registry filtered by list policy across all registered apps.
 
 Rules are also used for `list` on the panel page itself. The dashboard URL is not otherwise protected: if the shell itself must be private, protect that route in your application. Custom React pages are plain Elysia routes and need the same application-level protection.
 
@@ -237,8 +251,8 @@ For a custom page that displays records, either protect the URL with your applic
 
 | Goal | Configuration |
 |---|---|
-| Public reads, authenticated writes | `list: true`, `detail: true`, write rules as strings or functions |
-| Read-only resource | `list: true`, `detail: true`, all write rules `false` |
+| Public reads, authenticated writes | `default: false`, `list: true`, `detail: true`, write rules as strings or functions |
+| Read-only resource | `default: false`, `list: true`, `detail: true` |
 | Static public reference data | Omit `authorization`; all operations allow |
 | Hide from navigation but keep API | `metadata.hidden: true` |
 | Remove a route entirely | `operations.<operation>: false` |
@@ -247,8 +261,8 @@ For a custom page that displays records, either protect the URL with your applic
 ## Verification checklist
 
 - [ ] The permission source is mounted before the racks that use string rules.
-- [ ] Every operation has an explicit rule, including `replace` if you support `PUT`.
+- [ ] Every operation has an explicit rule, including `replace` if you support `PUT`, or a safe `authorization.default`.
 - [ ] Denied requests return `403` with the expected `operation`.
-- [ ] The dashboard and both sidebars show only resources the caller may list.
+- [ ] The dashboard and panel navigation show only resources the caller may list.
 - [ ] Custom actions and custom pages have their own checks.
 - [ ] The `QUERY` method is allowed through every proxy in front of the app.

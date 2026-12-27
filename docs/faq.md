@@ -26,15 +26,19 @@ Yes. Node.js 20.0.0 and newer is supported. The examples use Bun for convenience
 
 ### Which versions of Elysia and React do I need?
 
-Elysia 1.4.0 or newer. React and React DOM 18 or newer if you use the panel or dashboard.
+Elysia 1.4.31 or newer in the 1.x series. React and React DOM 18 or newer if you use the panel or dashboard.
 
-### Do I need Drizzle ORM if I use Prisma?
+### Do I need Drizzle ORM if I use Prisma/Excel/Sheets?
 
-No. Drizzle ORM is optional and only needed for the Drizzle adapter.
+No. Install only the provider package you use: `drizzle-orm`, `exceljs`, or `googleapis`.
+
+### Can I use Excel files or Google Sheets?
+
+Yes. Configure `model.exceljs` for `.xlsx` workbooks/files or `model.googleSheets` for Google Sheets API v4. Install `exceljs` or `googleapis` respectively.
 
 ### Can I use another ORM?
 
-The supported adapters are Drizzle and Prisma. Other ORMs are not supported unless they expose a compatible Drizzle or Prisma model shape.
+Supported adapters are Drizzle, Prisma, ExcelJS, and Google Sheets. Other sources need a compatible adapter implementation.
 
 ### Does it work with pnpm or Yarn?
 
@@ -86,19 +90,19 @@ Create requests use idempotency keys by default to prevent duplicates when a cli
 
 ### Can I reuse the same idempotency key on different resources?
 
-Yes. Keys are scoped per resource, and per caller when `idempotency.scope` is set. Without `scope`, all callers share one namespace, so set it when multiple principals use the same rack instance.
+Yes. Keys are scoped per resource. Within a resource, unscoped callers share one namespace and duplicate keys return `409`. Set `idempotency.scope` from a verified caller identity to isolate keys and enable replay for the same caller.
 
 ### How long are idempotency keys remembered?
 
-The default TTL is 86400 seconds (24 hours). Change it with `idempotency.ttl`.
+The default TTL is 86400 seconds (24 hours). Change it with `idempotency.ttl`. The default memory store accepts up to 1,000 pending and live keys, with a limit of 100 per verified caller scope. A new key returns `503` when either limit is reached.
 
 ### Why does search not appear in the panel?
 
 Search appears only when `query.searchable` contains fields.
 
-### Why does search fail on SQLite?
+### How does Drizzle search work across databases?
 
-The Drizzle adapter uses the PostgreSQL `ILIKE` operator, which SQLite does not support. Use filters or a database that supports `ILIKE`. See [Common issues](troubleshooting/common-issues.md).
+The adapter uses `ILIKE` on PostgreSQL and `LIKE` on SQLite and MySQL. See [Common issues](troubleshooting/common-issues.md).
 
 ### Why is a filter ignored?
 
@@ -116,11 +120,11 @@ No. You add authentication in your application.
 
 ### Does the panel respect authorization rules?
 
-The panel page uses the `list` rule, and its data calls use the matching operation rules. Buttons are rendered from `operations` flags, so a visible button can still return `403`. See the [Authorization guide](guides/authorization.md) for details.
+The panel page uses the `list` rule. Panel actions use the matching create, update, and delete rules. Detail loading uses the `detail` rule.
 
 ### Does the dashboard respect authorization rules?
 
-Its tree does. The dashboard and panel sidebars show only resources whose `authorization.list` rule allows the current caller. The dashboard URL itself is not gated, so protect it and custom pages in your application if needed.
+No. The dashboard and custom pages have no built-in authorization. Protect their URLs yourself.
 
 ### Why do string permission rules deny requests?
 

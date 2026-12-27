@@ -18,13 +18,20 @@ This command does three things:
 - Installs the required Elysia, React, and React DOM peer packages.
 - Updates your lockfile.
 
-If you use the Drizzle adapter, also install Drizzle ORM:
+Install only the data provider you use:
 
 ```bash
+# Drizzle
 bun add drizzle-orm
+
+# ExcelJS (.xlsx)
+bun add exceljs
+
+# Google Sheets
+bun add googleapis
 ```
 
-Prisma users do not need to install `drizzle-orm`.
+Prisma needs no extra provider package. All provider packages are optional peer dependencies.
 
 ## Install with npm
 
@@ -54,7 +61,7 @@ bun pm ls | grep elysia-rack
 npm ls elysia-rack
 ```
 
-The output should include `elysia-rack` and its version. The documentation describes version `0.6.0`.
+The output should include `elysia-rack` and its version. The documentation describes version `0.8.5`.
 
 A quick import check also confirms that the package resolves:
 
@@ -80,7 +87,7 @@ bun update elysia-rack
 npm update elysia-rack
 ```
 
-Review the release notes before upgrading across minor versions. The package is at version `0.6.0`, so configuration keys may still change between releases.
+Review the release notes before upgrading across minor versions. The package is at version `0.8.5`, so configuration keys may still change between releases.
 
 ## Uninstall
 

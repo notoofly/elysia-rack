@@ -83,7 +83,7 @@ What the important parts do:
 - `metadata` controls the display name, sidebar group, order, and icon.
 - `query` controls which filters and sorts users can request.
 
-Search is intentionally omitted from this example because the Drizzle adapter uses the PostgreSQL `ILIKE` operator, which SQLite does not support. See [Common issues](troubleshooting/common-issues.md).
+This example uses SQLite. Drizzle search uses `LIKE` on SQLite and MySQL, and `ILIKE` on PostgreSQL. See [Common issues](troubleshooting/common-issues.md) for adapter-specific behavior.
 
 ## 3. Start the server
 
@@ -227,7 +227,7 @@ Expected response includes the created row:
 }
 ```
 
-Sending the same request with the same idempotency key returns the stored response and the header `Idempotent-Replayed: true` instead of creating a second record.
+Repeating this request with the same key returns `409` and leaves the original record intact. To replay the original response, configure [a verified caller scope](configuration/configuration-reference.md#idempotency).
 
 ## 9. Edit and delete records
 

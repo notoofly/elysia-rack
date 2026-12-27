@@ -169,7 +169,7 @@ rack("/catalog/products", {
 
 **Objective:** require a permission or a custom check before users can read or change records.
 
-**Prerequisites:** your application has a way to determine permissions. See the [Authorization guide](authorization.md) for the full rule reference.
+**Prerequisites:** your application has a way to determine permissions.
 
 **Steps:**
 
@@ -181,12 +181,13 @@ rack("/catalog/products", {
 rack("/catalog/products", {
   model,
   authorization: {
+    default: false,
     list: "products.view",
     detail: "products.view",
     create: "products.create",
     update: "products.update",
-    delete: async ({ request, id }) =>
-      request.headers.get("x-admin") === "true" && id !== "1",
+    delete: ({ permissions, id }) =>
+      permissions?.includes("products.delete") === true && id !== "1",
   },
 });
 ```
@@ -197,11 +198,11 @@ rack("/catalog/products", {
 app.decorate("permissions", ["products.view", "products.create"]);
 ```
 
-**Expected result:** the panel page uses the `list` rule. Denied requests return `403` with an error envelope, and the dashboard and sidebars show only resources the caller may list.
+**Expected result:** the panel page uses the `list` rule. The fallback denies unlisted operations, including PUT. DELETE requires `products.delete` and excludes record `1`. Denied requests return `403` with an error envelope.
 
-**Common mistake:** relying on string rules without any permission source. When no source is configured, string rules deny the request. The `x-permissions` header is never trusted.
+**Common mistake:** relying on string rules without any permission source. When no source is configured, string rules deny the request.
 
-**Important:** the dashboard URL and custom React pages are not gated by these rules. Protect their URLs separately in your application if needed.
+**Important:** the dashboard and custom React pages do not use these rules. Protect their URLs separately in your application if needed.
 
 ## Customize the panel stylesheet
 
@@ -278,14 +279,14 @@ To remove idempotency handling entirely, set `enabled: false` instead. This skip
 
 ## Use a shared idempotency store
 
-**Objective:** prevent duplicate creates when more than one application instance is running.
+**Objective:** share completed idempotency responses across application instances.
 
 **Prerequisites:** a shared store such as Redis or a database table.
 
 **Steps:**
 
 1. Implement the store contract.
-2. Pass it to `idempotency.store`.
+2. Pass it to `idempotency.store` and provide a verified caller scope for replay. In this example, `verifiedUserId` reads the identity established by your authentication middleware.
 3. Use the same store from every instance.
 
 ```ts
@@ -303,13 +304,13 @@ const store = {
 
 rack("/catalog/products", {
   model,
-  idempotency: { store, ttl: 3600 },
+  idempotency: { store, ttl: 3600, scope: ({ request }) => verifiedUserId(request) },
 });
 ```
 
 **Expected result:** a key used on one instance is recognized by the others. The stored record expires after the configured TTL.
 
-**Common mistake:** using the default in-memory store with multiple instances. Each process has its own store, so the same key can create duplicate records on different instances.
+**Concurrency limitation:** the get/set contract does not prevent simultaneous creates on different instances, even with a shared store. Strict deduplication requires additional atomic coordination around the create.
 
 ## Add OpenAPI documentation
 
