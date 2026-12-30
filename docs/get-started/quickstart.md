@@ -1,25 +1,27 @@
-# Getting started
+# Quickstart
 
-This page walks through a complete first setup: install the package, create a small table, start a server, and use the panel and API.
+This tutorial builds a complete first resource: a SQLite database with Drizzle, an Elysia server, a JSON API, and a browser panel.
 
 The example uses Bun and its built-in SQLite driver. If you use Node.js or another database, keep the elysia-rack configuration and replace the database setup with your own Drizzle or Prisma setup.
 
-## 1. Install the package
+## 1. Install the dependencies
 
-Create a new directory and install the dependencies:
+Create a new directory and install the packages:
 
-```bash
+```bash [terminal]
 mkdir my-shop
 cd my-shop
 bun init -y
 bun add elysia-rack elysia react react-dom drizzle-orm
 ```
 
+The documentation describes version `0.8.5`. See [Prerequisites](/get-started/prerequisites) for supported versions and optional provider packages.
+
 ## 2. Create the application file
 
-Create a file named `app.ts` with this content:
+Create a file named `app.ts`:
 
-```ts
+```ts [app.ts]
 import { Elysia } from "elysia";
 import { Database } from "bun:sqlite";
 import { drizzle } from "drizzle-orm/bun-sqlite";
@@ -76,24 +78,24 @@ console.log("Dashboard: http://localhost:3000/");
 
 What the important parts do:
 
-- `reactPlugin()` serves the panel assets and turns page descriptors into HTML.
+- `reactPlugin()` serves the panel assets and turns page descriptors into HTML. Mount it before `dashboard()` and `rack()`.
 - `dashboard()` mounts the dashboard at `/`.
 - `rack("/catalog/products", ...)` mounts the resource at `/catalog/products`.
 - `model` selects the Drizzle adapter and the table to use.
 - `metadata` controls the display name, sidebar group, order, and icon.
-- `query` controls which filters and sorts users can request.
+- `query` controls which filters and sorts users can request. Search is not enabled because `searchable` is not set.
 
-This example uses SQLite. Drizzle search uses `LIKE` on SQLite and MySQL, and `ILIKE` on PostgreSQL. See [Common issues](troubleshooting/common-issues.md) for adapter-specific behavior.
+This example uses SQLite. Drizzle search uses `LIKE` on SQLite and MySQL, and `ILIKE` on PostgreSQL. See the [Drizzle adapter](/tools/drizzle) for details.
 
 ## 3. Start the server
 
-```bash
+```bash [terminal]
 bun run app.ts
 ```
 
 Expected output:
 
-```text
+```text [terminal output]
 Panel: http://localhost:3000/catalog/products
 Dashboard: http://localhost:3000/
 ```
@@ -112,7 +114,7 @@ Visit `http://localhost:3000/catalog/products`.
 
 Expected result: a page titled `Products` with:
 
-- A search-free toolbar containing the `status` filter and sort controls.
+- A toolbar containing the `status` filter and sort controls, with no search box.
 - An empty table with the message `No records found.`
 - A `New record` button.
 - A `◐ Theme` button for dark and light mode.
@@ -137,13 +139,13 @@ The panel sends the create request with an automatically generated `Idempotency-
 
 List the records:
 
-```bash
+```bash [terminal]
 curl -X QUERY 'http://localhost:3000/catalog/products/data'
 ```
 
 Expected response:
 
-```json
+```json [response]
 {
   "resource": "products",
   "operation": "list",
@@ -180,13 +182,13 @@ Expected response:
 
 Fetch one record:
 
-```bash
+```bash [terminal]
 curl -X QUERY 'http://localhost:3000/catalog/products/data/1'
 ```
 
 Filter and sort:
 
-```bash
+```bash [terminal]
 curl -X QUERY 'http://localhost:3000/catalog/products/data?status=active&sort=price&order=desc&limit=10'
 ```
 
@@ -194,7 +196,7 @@ curl -X QUERY 'http://localhost:3000/catalog/products/data?status=active&sort=pr
 
 Create requests require an idempotency key by default:
 
-```bash
+```bash [terminal]
 curl -X POST 'http://localhost:3000/catalog/products' \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: first-api-create' \
@@ -205,7 +207,7 @@ Expected status: `201`.
 
 Expected response includes the created row:
 
-```json
+```json [response]
 {
   "resource": "products",
   "operation": "create",
@@ -227,7 +229,7 @@ Expected response includes the created row:
 }
 ```
 
-Repeating this request with the same key returns `409` and leaves the original record intact. To replay the original response, configure [a verified caller scope](configuration/configuration-reference.md#idempotency).
+Repeating this request with the same key returns `409` and leaves the original record intact. To replay the original response, configure a verified caller scope. See [Idempotency](/tools/idempotency#examples).
 
 ## 9. Edit and delete records
 
@@ -245,6 +247,7 @@ Press `Ctrl+C` in the terminal where the server is running.
 
 ## Next steps
 
-- [Basic usage](guides/basic-usage.md): day-to-day panel and API tasks.
-- [Configuration reference](configuration/configuration-reference.md): every option and default.
-- [Common workflows](guides/common-workflows.md): read-only resources, soft delete, and protection.
+- [Configuration basics](/get-started/configuration) explains where each option belongs.
+- [Basic usage](/guides/basic-usage) covers every panel and API operation.
+- [Tools overview](/tools/) documents each option, behavior, and error case individually.
+- [Configuration reference](/reference/configuration) lists every option and default.

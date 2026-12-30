@@ -1,8 +1,8 @@
-# Configuration overview
+# Configuration basics
 
 elysia-rack is configured in the TypeScript code that builds your Elysia application. There is no configuration file, no environment variable namespace, and no command line interface.
 
-This page explains how the parts fit together. For every option and default, see the [Configuration reference](configuration-reference.md).
+This page explains how the parts fit together. For every option and default, see the [Configuration reference](/reference/configuration).
 
 ## The three building blocks
 
@@ -11,15 +11,27 @@ This page explains how the parts fit together. For every option and default, see
 | `rack(path, options)` | `elysia-rack` | Registers one resource, mounts its routes, and stores navigation metadata |
 | `dashboard(options)` | `elysia-rack` | Mounts a dashboard page that lists registered resources |
 | `reactPlugin(options)` | `elysia-rack/react` | Serves panel assets and renders React pages to HTML |
-| `page(path, props)` | `elysia-rack/react` | Describes a React page to render, used by custom routes |
+| `page(path, props)` | `elysia-rack/react` | Describes a React page for a custom route |
 
-Only `rack()` and its `model` option are required to expose an API. The panel and dashboard are optional.
+Only `rack()` — with a URL `path` and a `model` — is required to expose an API. The panel and dashboard are optional.
+
+`rack()` also accepts a single reusable configuration object containing `path`:
+
+```ts [config.ts]
+const productConfig = {
+  path: "/catalog/products",
+  model: { drizzle: { db, table: products } },
+  authorization: { default: false, list: "products.view" },
+};
+
+app.use(rack(productConfig));
+```
 
 ## Recommended setup order
 
 Use this order so the React page hook is registered before the pages that depend on it:
 
-```ts
+```ts [server.ts]
 import { Elysia } from "elysia";
 import { dashboard, rack } from "elysia-rack";
 import { reactPlugin } from "elysia-rack/react";
@@ -38,13 +50,14 @@ Without `reactPlugin()`, a panel or dashboard route returns a JSON page descript
 | Concern | Where it is configured |
 |---|---|
 | Database connection and table | `rack({ model })` |
-| URL of a resource | First argument to `rack()` |
+| URL of a resource | First argument to `rack()` or `path` in the object form |
 | Primary key and delete behavior | `rack({ settings })` |
 | Enabled operations | `rack({ operations })` |
 | Search, filter, sort, pagination | `rack({ query })` |
 | Input validation | `rack({ validation })` |
 | Access control | `rack({ authorization })` and your application middleware |
 | Panel labels, icons, grouping | `rack({ metadata })` |
+| Panel extra actions | `rack({ actions })` |
 | Panel enable or disable | `rack({ page })` |
 | Create idempotency | `rack({ idempotency })` |
 | OpenAPI metadata | `rack({ openapi })` |
@@ -57,7 +70,7 @@ Without `reactPlugin()`, a panel or dashboard route returns a JSON page descript
 
 elysia-rack does not read any environment variables itself. You may read environment variables in your own application to create the database connection, for example:
 
-```ts
+```ts [db.ts]
 const db = drizzle(process.env.DATABASE_URL ?? "app.db");
 ```
 
@@ -71,9 +84,7 @@ After changing any option, restart the server. Re-registering the same resource 
 
 ## Required versus optional
 
-Only `rack()` requires an argument: `model`.
-
-Everything else has a safe default:
+`rack()` requires a `path` and a `model`. Everything else has a safe default:
 
 - All six operations are enabled.
 - The primary key is `id`.
@@ -88,7 +99,7 @@ Everything else has a safe default:
 
 Register each resource with its own `rack()` call. Use `metadata.id` as a stable identifier and `metadata.parent` to nest resources in the sidebar.
 
-```ts
+```ts [routes.ts]
 rack("/catalog/products", {
   model,
   metadata: { id: "products", label: "Product", group: "Catalog", order: 1 },
@@ -106,6 +117,8 @@ rack("/catalog/variants", {
 });
 ```
 
-## Next step
+## Next steps
 
-Continue to the [Configuration reference](configuration-reference.md).
+- [Quickstart](/get-started/quickstart) to build a complete resource.
+- [Tools overview](/tools/) for per-tool configuration, behavior, and examples.
+- [Configuration reference](/reference/configuration) for every option and default.
