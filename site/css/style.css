@@ -39,6 +39,8 @@
 }
 
 html {
+  --nav-height: 76px;
+  scroll-padding-top: calc(var(--nav-height) + 12px);
   scroll-behavior: smooth;
 }
 
@@ -152,9 +154,12 @@ code {
 }
 
 .site-top {
-  position: absolute;
-  inset: 0 0 auto 0;
-  z-index: 30;
+  position: sticky;
+  top: 0;
+  z-index: 55;
+  min-height: var(--nav-height);
+  background: var(--bg);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 8%);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -237,12 +242,17 @@ code {
   z-index: 50;
   width: min(340px, 88vw);
   background: var(--surface);
-  padding: 84px 28px 32px;
+  padding: calc(var(--nav-height) + 8px) 28px 32px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
   transform: translateX(105%);
   transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.nav-sheet[hidden] {
+  display: none;
 }
 
 .nav-sheet.open {
@@ -262,7 +272,7 @@ code {
 }
 
 .hero {
-  padding-block: clamp(108px, 15vh, 168px) clamp(56px, 8vh, 110px);
+  padding-block: calc(clamp(108px, 15vh, 168px) - var(--nav-height)) clamp(56px, 8vh, 110px);
 }
 
 .hero-title {
@@ -1145,16 +1155,6 @@ body.rd-locked {
   width: 0;
   height: 0;
   overflow: hidden;
-}
-
-.pf-ico {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .pf-shell {

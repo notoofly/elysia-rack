@@ -60,10 +60,12 @@
     "build:client": "bun build src/react/page/client/panel.ts --outfile dist/panel-app.js --target browser --format esm && bun build src/react/page/client/theme.ts --outfile dist/panel-theme.js --target browser --format esm && mkdir -p dist && cp src/react/app.html dist/app.html 2>/dev/null || true",
     "build:dts": "tsc -p tsconfig.build.json",
     "prepublishOnly": "bun run typecheck && bun run build",
+    "studio:build": "bun build site/studio/app.js --minify --outfile site/studio/bundle.js",
+    "studio:dev": "bun run studio:build && python3 -m http.server 5173 --directory site --bind 127.0.0.1",
     "docs:build": "vitepress build docs",
     "docs:dev": "vitepress dev docs",
-    "site:build": "test -f site/index.html && echo \"site: static build complete\"",
-    "site:preview": "python3 -m http.server 8080 --directory site",
+    "site:build": "bun run studio:build",
+    "site:preview": "bun run site:build && python3 -m http.server 8080 --directory site",
     "dev:exceljs": "bun run playground/exceljs.ts",
     "dev:google-sheets": "bun run playground/google-spreadsheets.ts"
   },
@@ -79,6 +81,7 @@
     }
   },
   "devDependencies": {
+    "@dbml/parse": "^13.1.1",
     "@electric-sql/pglite": "^0.5.8",
     "@tailwindcss/cli": "4.3.3",
     "@types/bun": "latest",

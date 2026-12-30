@@ -40,3 +40,4 @@ Thumbs.db
 
 # playground artifacts
 playground/*.xlsx
+/site/studio/bundle.js

@@ -271,3 +271,37 @@ MIT © notoofly
 - Package: [npmjs.com/package/elysia-rack](https://www.npmjs.com/package/elysia-rack)
 - Issues: [github.com/notoofly/elysia-rack/issues](https://github.com/notoofly/elysia-rack/issues)
 - Support: [ko-fi.com/notoofly_manu](https://ko-fi.com/notoofly_manu)
+
+## Rack Studio
+
+Run `bun install` and `bun run studio:dev`, then open
+[the local Studio](http://127.0.0.1:5173/studio/). The preview server uses
+Python 3. Re-run the command after editing the Studio source.
+
+Start with **Add table**, import DBML, or try the example. Click the pencil
+to rename a table, click a column to edit its name, type or references,
+and use **+ Column** to add a field. Save the updated schema with **DBML**.
+For composite keys and advanced DBML expressions, edit the source in
+**Import DBML**. Replacing the schema resets resource settings.
+
+Click a table name to configure routes, operations, fields, permissions and
+validation. Drag the name to rearrange tables. In **App settings**, select
+the provider and database. Open **TypeScript** to preview two files.
+Copy or download each tab separately.
+
+- The left tab contains all tables from the diagram. Drizzle generates
+  `schema.ts` for PostgreSQL or SQLite. Prisma 6 generates `schema.prisma`
+  for PostgreSQL, SQLite or MySQL.
+- The right tab contains `index.ts`, including the database client and one
+  rack per included table. Set `DATABASE_URL` before starting the app.
+
+For Drizzle, place both files together and install `drizzle-orm`. PostgreSQL
+also needs `postgres`. SQLite uses Bun's built-in driver and a local file path.
+For Prisma, install `prisma@6` and `@prisma/client@6`, then run
+`bunx prisma generate --schema schema.prisma`. Apply the schema to the
+database with your usual migration tools. Review conversion warnings for
+custom types, defaults and constraints before applying changes.
+
+Data stays in the browser tab. Reloading or replacing the schema discards
+resource settings. Configure authentication and review access rules before
+deploying. Function-based options must be added in your app.

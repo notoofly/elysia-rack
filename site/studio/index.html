@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Rack Studio · elysia-rack</title>
+    <link rel="icon" href="../assets/favicon.png" />
+    <link
+      rel="stylesheet"
+      href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&amp;display=swap"
+    />
+    <link rel="stylesheet" href="../css/icons.css" />
+    <link rel="stylesheet" href="studio.css" />
+    <script type="module" src="bundle.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="../" aria-label="elysia-rack home"
+        ><img width="32" src="../assets/logo-mark.png" alt="" /><strong
+          >Rack Studio</strong
+        ></a
+      >
+      <span id="count"></span>
+      <button id="settings" data-icon="settings">App settings</button>
+      <button id="add-table" hidden data-icon="plus">Add table</button>
+      <button id="load" hidden data-icon="upload">Import DBML</button>
+      <button class="accent" id="code" data-icon="code" disabled>
+        TypeScript
+      </button>
+    </header>
+    <main>
+      <section id="canvas" aria-label="Schema canvas">
+        <div id="world">
+          <svg id="links" width="1" height="1"></svg>
+          <div id="nodes"></div>
+        </div>
+        <div id="empty">
+          <svg
+            viewBox="0 0 240 110"
+            width="220"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path stroke="#c6f339" d="M83 37H120V74H158" />
+            <circle cx="120" cy="55" r="4" fill="#c6f339" />
+            <g id="table">
+              <rect x="8" y="11" width="75" height="65" rx="7" fill="#181e26" />
+              <path d="M8 31H83M19 44H51M19 60H67" />
+              <path d="M19 21H39" stroke="#c6f339" />
+            </g>
+            <use href="#table" x="149" y="23" />
+          </svg>
+          <h1>Build your schema</h1>
+          <p>
+            Drop a DBML file here or start with a table.<br />Select a table to
+            configure its Elysia routes.
+          </p>
+          <button class="accent" id="create" data-icon="plus">Add table</button>
+          <button id="start" data-icon="upload">Import DBML</button>
+          <button id="sample">Try example</button>
+          <p><small>Processed locally in your browser</small></p>
+        </div>
+        <div id="zoom" role="group" aria-label="Canvas controls" hidden>
+          <button id="minus" data-icon="minus" aria-label="Zoom out"></button
+          ><output id="scale">100%</output
+          ><button id="plus" data-icon="plus" aria-label="Zoom in"></button
+          ><button id="fit" data-icon="maximize" title="Fit diagram">
+            Fit
+          </button>
+          <button
+            id="dbml-download"
+            title="Download schema.dbml"
+            data-icon="download"
+          >
+            DBML
+          </button>
+        </div>
+      </section>
+      <form id="diagram-edit" hidden aria-labelledby="edit-title">
+        <div class="bar">
+          <strong id="edit-title"></strong
+          ><button
+            type="button"
+            id="cancel-edit"
+            data-icon="x"
+            aria-label="Cancel edit"
+          ></button>
+        </div>
+        <label>Name<input id="edit-name" required autocomplete="off" /></label>
+        <label id="type-row"
+          >Type<input id="edit-type" list="db-types" autocomplete="off"
+        /></label>
+        <datalist id="db-types">
+          <option>integer</option>
+          <option>bigint</option>
+          <option>varchar(255)</option>
+          <option>text</option>
+          <option>boolean</option>
+          <option>timestamp</option>
+          <option>date</option>
+          <option>uuid</option>
+          <option>decimal(10,2)</option>
+        </datalist>
+        <label id="pk-row"
+          >Primary key<input id="edit-pk" type="checkbox"
+        /></label>
+        <label id="ref-row">Add reference<select id="edit-ref"></select></label>
+        <div id="unlink"></div>
+        <p id="edit-help"></p>
+        <p role="alert" id="edit-error"></p>
+        <div class="bar">
+          <button type="button" id="remove-item">Delete</button
+          ><button class="accent" id="save-edit">Save</button>
+        </div>
+      </form>
+      <aside hidden>
+        <div class="bar">
+          <select aria-label="Inspector" id="picker"></select
+          ><button
+            id="close"
+            data-icon="x"
+            aria-label="Close inspector"
+          ></button>
+        </div>
+        <div id="form"></div>
+      </aside>
+    </main>
+    <dialog
+      id="input"
+      aria-labelledby="import-title"
+      aria-describedby="import-description"
+    >
+      <div class="modal-body">
+        <h2 id="import-title">Import DBML</h2>
+        <p id="import-description">
+          Choose a file or paste your schema below. Studio reads tables and
+          relationships locally in your browser.
+        </p>
+        <p id="replace-warning" hidden>
+          Loading a new schema replaces the current canvas and all resource
+          settings.
+        </p>
+        <div class="editor">
+          <div class="bar">
+            <label for="source">DBML schema</label>
+            <button id="browse">Choose file</button>
+            <input type="file" accept=".dbml,.txt" id="file" hidden />
+          </div>
+          <textarea
+            id="source"
+            autofocus
+            spellcheck="false"
+            placeholder="Paste DBML here"
+            aria-describedby="error"
+          ></textarea>
+        </div>
+        <p role="alert" id="error"></p>
+      </div>
+      <footer>
+        <button data-dismiss>Cancel</button>
+        <button class="accent" id="apply">Load schema</button>
+      </footer>
+    </dialog>
+    <dialog
+      id="output"
+      aria-labelledby="export-title"
+      aria-describedby="export-description"
+    >
+      <div class="modal-body">
+        <h2 id="export-title">Export TypeScript</h2>
+        <p id="export-warning"></p>
+        <p id="export-description">
+          Download both files. The schema includes every table. Only selected
+          tables get routes in index.ts. Set DATABASE_URL before running the
+          app.
+        </p>
+        <div class="editor">
+          <div class="bar">
+            <div role="tablist" aria-label="Generated files">
+              <button id="schema-tab" role="tab" aria-controls="preview">
+                schema.ts
+              </button>
+              <button id="index-tab" role="tab" aria-controls="preview">
+                index.ts
+              </button>
+            </div>
+            <button id="copy" data-icon="copy">
+              <span id="copy-label" aria-live="polite">Copy code</span>
+            </button>
+          </div>
+          <pre id="preview" role="tabpanel" tabindex="0"></pre>
+        </div>
+      </div>
+      <footer>
+        <button data-dismiss>Close</button>
+        <button class="accent" id="download" data-icon="download">
+          <span id="download-label">Download file</span>
+        </button>
+      </footer>
+    </dialog>
+    <dialog
+      id="issue"
+      aria-labelledby="issue-title"
+      aria-describedby="issue-description reason"
+    >
+      <div class="modal-body">
+        <h2 id="issue-title">Check your settings</h2>
+        <p id="issue-description">
+          Studio couldn’t generate TypeScript. Update the setting below and try
+          exporting again.
+        </p>
+        <p id="reason"></p>
+      </div>
+      <footer>
+        <button class="accent" data-dismiss autofocus>Back to studio</button>
+      </footer>
+    </dialog>
+  </body>
+</html>

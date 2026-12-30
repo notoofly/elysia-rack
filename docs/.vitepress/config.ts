@@ -20,6 +20,7 @@ export default defineConfig({
       { text: 'Home', link: '/' },
       { text: 'Getting started', link: '/getting-started/' },
       { text: 'Landing page', link: '/../' },
+      { text: 'Studio', link: 'https://notoofly.github.io/elysia-rack/studio/' },
       { text: 'GitHub', link: 'https://github.com/notoofly/elysia-rack' },
     ],
 
